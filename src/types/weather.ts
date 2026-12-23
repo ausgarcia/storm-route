@@ -4,6 +4,13 @@ export type HazardSeverity = 'clear' | 'advisory' | 'warning' | 'severe';
 
 export type MapLayerMode = 'radar' | 'gradient' | 'off';
 
+export type RoadClass = 'motorway' | 'primary' | 'local';
+
+export interface RouteRoadSegment {
+  endDistanceMeters: number;
+  roadClass: RoadClass;
+}
+
 export interface ForecastFieldOverlay {
   /** [[southLat, westLon], [northLat, eastLon]] */
   bounds: [[number, number], [number, number]];
@@ -38,6 +45,8 @@ export interface RouteAlternative {
   durationSeconds: number;
   /** Polyline coordinates as [lat, lon] pairs */
   coordinates: [number, number][];
+  /** Optional road-class segments from OSRM steps for dynamic plow/clearing estimates */
+  roadSegments?: RouteRoadSegment[];
 }
 
 export interface SampledPoint {
@@ -50,6 +59,8 @@ export interface SampledPoint {
   elapsedSeconds: number;
   /** Segment polyline [lat, lon][] starting at this waypoint */
   segmentCoordinates: [number, number][];
+  /** Road class at this waypoint (motorway / primary / local) */
+  roadClass?: RoadClass;
 }
 
 export interface HourlyWeatherSeries {

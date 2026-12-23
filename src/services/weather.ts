@@ -54,7 +54,7 @@ export async function fetchBatchHourlyWeather(
       'precipitation_probability',
     ].join(','),
     timezone: 'GMT',
-    past_hours: '12',
+    past_hours: '24',
     forecast_days: '4',
   });
 
@@ -136,7 +136,11 @@ export function evaluateWaypointAtDeparture(
     visibilityMeters,
   });
 
-  const residual = assessResidualRoadHazard(series, idx);
+  const residual = assessResidualRoadHazard(series, idx, {
+    lat: point.lat,
+    lon: point.lon,
+    roadClass: point.roadClass,
+  });
   const finalSeverity = elevateSeverity(classified.severity, residual.severity);
   const finalReasons =
     residual.reason && !classified.reasons.includes(residual.reason)

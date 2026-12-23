@@ -1,4 +1,18 @@
-import { RouteAlternative, SampledPoint } from '../types/weather';
+import { RoadClass, RouteAlternative, SampledPoint } from '../types/weather';
+
+function lookupRoadClass(route: RouteAlternative, distMeters: number): RoadClass {
+  if (route.roadSegments && route.roadSegments.length > 0) {
+    for (const seg of route.roadSegments) {
+      if (distMeters <= seg.endDistanceMeters) return seg.roadClass;
+    }
+    return route.roadSegments[route.roadSegments.length - 1].roadClass;
+  }
+  const avgSpeedKmh =
+    route.durationSeconds > 0 ? (route.distanceMeters / route.durationSeconds) * 3.6 : 0;
+  if (avgSpeedKmh >= 90) return 'motorway';
+  if (avgSpeedKmh >= 60) return 'primary';
+  return 'local';
+}
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -95,13 +109,15 @@ export function sampleRouteWaypoints(
         ? simplifySegment(coords.slice(coordIdx, nextCoordIdx + 1), 60)
         : [coords[coordIdx]];
 
+    const distAtPoint = route.distanceMeters * fraction;
     sampled.push({
       index: i,
       lat: coords[coordIdx][0],
       lon: coords[coordIdx][1],
-      distanceMeters: route.distanceMeters * fraction,
+      distanceMeters: distAtPoint,
       elapsedSeconds: route.durationSeconds * fraction,
       segmentCoordinates,
+      roadClass: lookupRoadClass(route, distAtPoint),
     });
   }
 

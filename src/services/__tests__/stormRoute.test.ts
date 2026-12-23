@@ -221,56 +221,76 @@ describe('forecastGrid', () => {
     expect(fieldLater?.values[0]).toBe(0);
   });
 
-  it('captures lingering post-storm refreeze/snowpack in freezing temps but clears warm rain', () => {
-    const times = [
-      '2026-12-23T10:00',
-      '2026-12-23T11:00',
-      '2026-12-23T12:00',
-      '2026-12-23T13:00',
-      '2026-12-23T14:00',
-    ];
+  it('uses dynamic road-clearing decay by road class & region and notes expected-cleared roads', () => {
+    const times: string[] = [];
+    for (let h = 0; h < 16; h++) {
+      const hh = String(h).padStart(2, '0');
+      times.push(`2026-12-23T${hh}:00`);
+    }
 
-    // Rain 2-3h ago, now dry & freezing (0°C) -> refreeze/black ice warning
+    // Rain at hours 0-1, then drops below freezing -> refreeze/black ice
     const refreezeSeries: HourlyWeatherSeries = {
       time: times,
-      temperatureC: [3, 2, 1, 0, -1],
-      precipitationMm: [4, 2, 0, 0, 0],
-      rainMm: [4, 2, 0, 0, 0],
-      snowfallCm: [0, 0, 0, 0, 0],
-      snowDepthMeters: [0, 0, 0, 0, 0],
-      weatherCode: [63, 61, 3, 0, 0],
-      windSpeedKmh: [15, 15, 10, 10, 10],
-      windGustsKmh: [20, 20, 15, 15, 15],
-      visibilityMeters: [10000, 10000, 24000, 24000, 24000],
-      precipProbability: [90, 80, 10, 0, 0],
+      temperatureC: [3, 2, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1],
+      precipitationMm: [4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      rainMm: [4, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      snowfallCm: new Array(16).fill(0),
+      snowDepthMeters: new Array(16).fill(0),
+      weatherCode: [63, 61, ...new Array(14).fill(0)],
+      windSpeedKmh: new Array(16).fill(10),
+      windGustsKmh: new Array(16).fill(15),
+      visibilityMeters: new Array(16).fill(24000),
+      precipProbability: [90, 80, ...new Array(14).fill(0)],
     };
-    const refreeze = assessResidualRoadHazard(refreezeSeries, 4);
+    const refreeze = assessResidualRoadHazard(refreezeSeries, 4, {
+      lat: 32.8, // Dallas TX (low winter readiness)
+      lon: -96.8,
+      roadClass: 'primary',
+    });
     expect(refreeze.severity).toBe('warning');
-    expect(refreeze.intensity).toBeGreaterThanOrEqual(0.65);
+    expect(refreeze.intensity).toBeGreaterThanOrEqual(0.55);
     expect(refreeze.reason?.toLowerCase()).toContain('black ice');
 
-    // Heavy snow 3h ago, now dry & -4°C -> lingering snowpack warning
-    const snowpackSeries: HourlyWeatherSeries = {
+    // Heavy snow at hours 0-1 (7 cm), dry & -3°C afterward
+    const snowSeries: HourlyWeatherSeries = {
       ...refreezeSeries,
-      temperatureC: [-3, -3, -4, -4, -4],
-      precipitationMm: [0, 0, 0, 0, 0],
-      rainMm: [0, 0, 0, 0, 0],
-      snowfallCm: [4, 3, 0, 0, 0],
-      snowDepthMeters: [0.04, 0.08, 0.08, 0.08, 0.08],
-      weatherCode: [75, 73, 3, 0, 0],
+      temperatureC: new Array(16).fill(-3),
+      precipitationMm: new Array(16).fill(0),
+      rainMm: new Array(16).fill(0),
+      snowfallCm: [4, 3, ...new Array(14).fill(0)],
+      snowDepthMeters: [0.04, 0.07, ...new Array(14).fill(0.07)],
+      weatherCode: [75, 73, ...new Array(14).fill(0)],
     };
-    const snowpack = assessResidualRoadHazard(snowpackSeries, 4);
-    expect(snowpack.severity).toBe('warning');
-    expect(snowpack.intensity).toBeGreaterThanOrEqual(0.62);
-    expect(snowpack.reason?.toLowerCase()).toContain('snowpack');
 
-    // Warm rain 3h ago, now dry & 14°C -> roads dry out, clear!
+    // At hour 12 (10h after snow stops): snowbelt Interstate has cleared, southern local road still hazardous
+    const mnInterstate = assessResidualRoadHazard(snowSeries, 12, {
+      lat: 44.98, // Minneapolis
+      lon: -93.26,
+      roadClass: 'motorway',
+    });
+    const txLocal = assessResidualRoadHazard(snowSeries, 12, {
+      lat: 32.78, // Dallas
+      lon: -96.8,
+      roadClass: 'local',
+    });
+
+    expect(mnInterstate.severity).toBe('clear');
+    expect(mnInterstate.reason?.toLowerCase()).toContain('expected cleared');
+    expect(txLocal.severity).toBe('warning');
+    expect(txLocal.intensity).toBeGreaterThan(mnInterstate.intensity);
+
+    // Warm rain dries out cleanly without any winter-clearing banner
     const warmRainSeries: HourlyWeatherSeries = {
       ...refreezeSeries,
-      temperatureC: [13, 13, 14, 14, 14],
+      temperatureC: new Array(16).fill(14),
     };
-    const warmRain = assessResidualRoadHazard(warmRainSeries, 4);
+    const warmRain = assessResidualRoadHazard(warmRainSeries, 4, {
+      lat: 41.8,
+      lon: -87.6,
+      roadClass: 'motorway',
+    });
     expect(warmRain.severity).toBe('clear');
     expect(warmRain.intensity).toBe(0);
+    expect(warmRain.reason).toBeNull();
   });
 });

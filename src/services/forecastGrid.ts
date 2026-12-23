@@ -207,7 +207,11 @@ export function evaluateForecastFieldAtDeparture(
       windGustsKmh: series.windGustsKmh[idx] ?? 0,
       visibilityMeters: series.visibilityMeters[idx] ?? 24000,
     });
-    const residual = assessResidualRoadHazard(series, idx);
+    const residual = assessResidualRoadHazard(series, idx, {
+      lat: pt.lat,
+      lon: pt.lon,
+      roadClass: 'primary',
+    });
     return Math.max(activeIntensity, residual.intensity);
   });
 

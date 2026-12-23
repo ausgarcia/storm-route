@@ -1,4 +1,4 @@
-import { HazardSeverity, HourlyWeatherSeries } from '../types/weather';
+import { HazardSeverity, HourlyWeatherSeries, RoadClass } from '../types/weather';
 
 export interface WmoDescription {
   label: string;
@@ -178,71 +178,189 @@ function elevate(current: HazardSeverity, candidate: HazardSeverity): HazardSeve
   return elevateSeverity(current, candidate);
 }
 
+export interface ResidualRoadContext {
+  lat?: number;
+  lon?: number;
+  roadClass?: RoadClass;
+}
+
 export interface ResidualRoadHazard {
   severity: HazardSeverity;
   intensity: number;
   reason: string | null;
 }
 
+const BASE_CLEARING_RATE: Record<RoadClass, number> = {
+  motorway: 0.28,
+  primary: 0.17,
+  local: 0.10,
+};
+
+const ROAD_CLASS_LABEL: Record<RoadClass, string> = {
+  motorway: 'Interstate/motorway',
+  primary: 'highway',
+  local: 'local/rural road',
+};
+
+const SNOW_DEPTH_ROAD_WEIGHT: Record<RoadClass, number> = {
+  motorway: 0.12,
+  primary: 0.30,
+  local: 0.65,
+};
+
 /**
- * Assesses lingering post-storm road-surface hazards (refreeze/black ice,
- * residual snowpack, and slush) by looking back up to 12 hours in the hourly
- * series combined with current temperature and snow depth.
- * Warm rain does NOT linger once precipitation stops.
+ * Estimates regional winter-maintenance readiness from latitude:
+ * northern/snowbelt corridors have dense plow & salt fleets; southern regions clear much slower.
+ */
+export function getRegionalWinterReadiness(lat?: number): number {
+  if (lat == null || Number.isNaN(lat)) return 0.75;
+  const absLat = Math.abs(lat);
+  if (absLat >= 41) return 1.0;
+  if (absLat >= 36) return 0.65;
+  return 0.35;
+}
+
+/**
+ * Simulates hour-by-hour post-storm road snowpack & refreeze/black-ice decay
+ * over the prior 24 hours based on road class (OSRM), regional winter readiness,
+ * temperature melt, and approximate daytime solar warming.
+ *
+ * When a recent winter event has decayed to clear by arrival, returns severity 'clear'
+ * with an explanatory note ("Post-storm ... expected cleared by arrival") so drivers
+ * know residual conditions were accounted for.
  */
 export function assessResidualRoadHazard(
   series: HourlyWeatherSeries,
-  targetIdx: number
+  targetIdx: number,
+  context?: ResidualRoadContext
 ): ResidualRoadHazard {
   if (!series || series.time.length === 0 || targetIdx < 0) {
     return { severity: 'clear', intensity: 0, reason: null };
   }
 
+  const roadClass: RoadClass = context?.roadClass ?? 'primary';
+  const readiness = getRegionalWinterReadiness(context?.lat);
+  const lon = context?.lon ?? 0;
   const currentTempC = series.temperatureC[targetIdx] ?? 15;
   const snowDepthCm = (series.snowDepthMeters?.[targetIdx] ?? 0) * 100;
 
-  // Look back up to 12 prior hours for recent accumulation
-  const lookbackStart = Math.max(0, targetIdx - 12);
-  let recentSnowCm = 0;
-  let recentPrecipMm = 0;
+  const lookbackStart = Math.max(0, targetIdx - 24);
+  let snowLoad = 0;
+  let iceLoad = 0;
+  let wetLoad = 0;
+  let hadWinterEvent = false;
+
   for (let i = lookbackStart; i < targetIdx; i++) {
-    recentSnowCm += Math.max(0, series.snowfallCm[i] ?? 0);
-    recentPrecipMm += Math.max(0, series.precipitationMm[i] ?? 0);
+    const temp = series.temperatureC[i] ?? 15;
+    const snow = Math.max(0, series.snowfallCm[i] ?? 0);
+    const precip = Math.max(0, series.precipitationMm[i] ?? 0);
+    const rain = Math.max(0, series.rainMm[i] ?? (snow > 0 ? 0 : precip));
+
+    if (snow > 0.1) {
+      snowLoad += snow;
+      hadWinterEvent = true;
+    }
+    if (rain > 0.1 || (precip > 0.1 && snow === 0)) {
+      wetLoad += Math.max(rain, precip);
+    }
+
+    // Wet road refreezing when temps drop to/below freezing
+    if (temp <= 0.5 && wetLoad > 0.2) {
+      iceLoad += wetLoad * 0.72;
+      wetLoad *= 0.28;
+      hadWinterEvent = true;
+    }
+
+    // Base plow/salt clearing rate for this road class & region
+    let clearRate = BASE_CLEARING_RATE[roadClass] * readiness;
+    // Bitter cold weakens road salt
+    if (temp <= -8) {
+      clearRate *= 0.55;
+    }
+    // Above-freezing melt accelerates clearing
+    if (temp > 1.0) {
+      clearRate += (temp - 1.0) * 0.13;
+    }
+    // Approximate local solar daytime boost (10:00–16:00 local)
+    const timeStr = series.time[i];
+    if (timeStr && temp > -2) {
+      const hourMatch = timeStr.match(/T(\d{2}):/);
+      if (hourMatch) {
+        const utcHour = Number(hourMatch[1]);
+        const localHour = ((utcHour + Math.round(lon / 15)) % 24 + 24) % 24;
+        if (localHour >= 10 && localHour <= 16) {
+          clearRate += 0.05;
+        }
+      }
+    }
+
+    clearRate = Math.max(0.03, Math.min(0.88, clearRate));
+    snowLoad *= 1 - clearRate;
+    iceLoad *= 1 - clearRate * 0.82;
+    wetLoad *= 1 - (temp > 2 ? 0.45 : 0.18);
   }
 
-  // Refreeze / black ice after recent wet precipitation drops to/below freezing
-  if (recentPrecipMm >= 1.5 && currentTempC <= 0.5) {
+  // Also check if wet load freezes right at arrival hour
+  if (currentTempC <= 0.5 && wetLoad > 0.3) {
+    iceLoad += wetLoad * 0.7;
+    hadWinterEvent = true;
+  }
+
+  // Ground snow-depth floor weighted by road class (interstates get plowed; local roads stay packed)
+  const effectiveSnowDepth =
+    currentTempC <= 1.5 ? snowDepthCm * SNOW_DEPTH_ROAD_WEIGHT[roadClass] * 0.35 : 0;
+  const effectiveSnow = Math.max(snowLoad, effectiveSnowDepth);
+
+  const roadLabel = ROAD_CLASS_LABEL[roadClass];
+  const slowRegionNote = readiness <= 0.4 ? ', slow regional clearing est.' : ` est.`;
+
+  // Refreeze / black ice hazard
+  if (iceLoad >= 1.1 && currentTempC <= 0.5) {
+    const intensity = Math.min(0.72, 0.58 + Math.min(0.14, (iceLoad - 1.1) * 0.05));
     return {
       severity: 'warning',
-      intensity: 0.68,
-      reason: 'Lingering refreeze / black ice risk after recent precipitation',
+      intensity: Number(intensity.toFixed(3)),
+      reason: `Lingering refreeze / black ice risk (${roadLabel}${slowRegionNote})`,
     };
   }
 
-  // Substantial residual snowpack on roads in freezing conditions
-  if ((recentSnowCm >= 5.0 || snowDepthCm >= 12) && currentTempC <= 1.5) {
+  // Residual snowpack warning
+  if (effectiveSnow >= 2.2 && currentTempC <= 1.5) {
+    const intensity = Math.min(0.7, 0.56 + Math.min(0.14, (effectiveSnow - 2.2) * 0.03));
     return {
       severity: 'warning',
-      intensity: 0.65,
-      reason:
-        recentSnowCm >= 5.0
-          ? `Lingering snowpack on roads (${recentSnowCm.toFixed(0)} cm recent snow)`
-          : `Snow-packed roads (${Math.round(snowDepthCm)} cm snow depth)`,
+      intensity: Number(intensity.toFixed(3)),
+      reason: `Lingering snowpack on roads (${roadLabel}${slowRegionNote})`,
     };
   }
 
   // Moderate lingering slush / slick patches
   if (
-    ((recentSnowCm >= 1.5 || snowDepthCm >= 4) && currentTempC <= 2.5) ||
-    (recentPrecipMm >= 0.8 && currentTempC <= 1.5)
+    (iceLoad >= 0.4 && currentTempC <= 1.5) ||
+    (effectiveSnow >= 0.7 && currentTempC <= 2.5)
   ) {
+    const loadSignal = Math.max(iceLoad / 1.1, effectiveSnow / 2.2);
+    const intensity = Math.min(0.5, 0.26 + Math.min(0.24, loadSignal * 0.24));
     return {
       severity: 'advisory',
-      intensity: 0.38,
+      intensity: Number(intensity.toFixed(3)),
       reason:
-        recentSnowCm >= 1.5 || snowDepthCm >= 4
-          ? 'Lingering slush / slick patches from recent snow'
-          : 'Slick / icy spots possible after recent precipitation',
+        iceLoad >= 0.4 && currentTempC <= 1.5
+          ? `Residual slick / icy patches possible (${roadLabel}${slowRegionNote})`
+          : `Lingering slush / wet snow on roads (${roadLabel}${slowRegionNote})`,
+    };
+  }
+
+  // Smooth tail decay for Forecast Field even as roads approach clear
+  if (hadWinterEvent) {
+    const tailIntensity =
+      currentTempC <= 2.5
+        ? Math.min(0.22, Math.max(iceLoad * 0.25, effectiveSnow * 0.14))
+        : 0;
+    return {
+      severity: 'clear',
+      intensity: Number(tailIntensity.toFixed(3)),
+      reason: `Post-storm ${roadLabel} expected cleared by arrival (est.)`,
     };
   }
 
