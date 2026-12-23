@@ -128,6 +128,19 @@ export function buildRadarMapHtml(): string {
       var currentBasemap = 'dark';
       darkTiles.addTo(map);
 
+      // Explicit z-index panes so weather overlays ALWAYS sit underneath route lines & markers
+      map.createPane('forecastPane');
+      map.getPane('forecastPane').style.zIndex = '340';
+      map.getPane('forecastPane').style.pointerEvents = 'none';
+
+      map.createPane('radarPane');
+      map.getPane('radarPane').style.zIndex = '350';
+      map.getPane('radarPane').style.pointerEvents = 'none';
+
+      map.createPane('routePane');
+      map.getPane('routePane').style.zIndex = '450';
+      var routeRenderer = L.canvas({ pane: 'routePane' });
+
       var radarLayer = null;
       var currentRadarUrl = null;
       var forecastLayer = null;
@@ -251,8 +264,9 @@ export function buildRadarMapHtml(): string {
         if (layerMode === 'radar' && state.radarTileUrl) {
           if (currentRadarUrl !== state.radarTileUrl || !radarLayer) {
             var nextLayer = L.tileLayer(state.radarTileUrl, {
+              pane: 'radarPane',
               opacity: state.radarOpacity != null ? state.radarOpacity : 0.68,
-              zIndex: 400,
+              zIndex: 350,
               maxNativeZoom: 7,
               maxZoom: 18,
               tileSize: 256
@@ -286,9 +300,9 @@ export function buildRadarMapHtml(): string {
               map.removeLayer(forecastLayer);
             }
             forecastLayer = L.imageOverlay(dataUrl, field.bounds, {
-              opacity: 0.82,
-              interactive: false,
-              zIndex: 380
+              pane: 'forecastPane',
+              opacity: 0.78,
+              interactive: false
             }).addTo(map);
           }
         } else if (forecastLayer) {
@@ -304,19 +318,23 @@ export function buildRadarMapHtml(): string {
         for (var i = 0; i < segments.length; i++) {
           var seg = segments[i];
           if (!seg.coords || seg.coords.length < 2) continue;
-          // Dark outline casing for readability over radar
+          // Dark outline casing for readability over radar/forecast field
           L.polyline(seg.coords, {
+            renderer: routeRenderer,
+            pane: 'routePane',
             color: '#020617',
-            weight: 9,
-            opacity: 0.78,
+            weight: 10,
+            opacity: 0.88,
             lineCap: 'round',
             lineJoin: 'round'
           }).addTo(routeGroup);
           // Severity-colored route stroke
           L.polyline(seg.coords, {
+            renderer: routeRenderer,
+            pane: 'routePane',
             color: seg.color || '#10b981',
-            weight: 5,
-            opacity: 0.96,
+            weight: 5.5,
+            opacity: 1,
             lineCap: 'round',
             lineJoin: 'round'
           }).addTo(routeGroup);
