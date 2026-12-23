@@ -47,20 +47,27 @@ export function buildRadarMapHtml(): string {
     }
     .leaflet-control-attribution a { color: #60a5fa !important; }
     .wp-badge {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 3px 7px;
+      width: max-content;
+      padding: 3px 8px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.92);
+      background: rgba(15, 23, 42, 0.94);
       border: 2px solid #10b981;
       color: #f8fafc;
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 800;
       white-space: nowrap;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.45);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.5);
       transform: translate(-50%, -50%);
       transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .dark-basemap-tiles {
+      filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(95%) saturate(80%);
+    }
+    .leaflet-bottom.leaflet-right {
+      margin-bottom: 54px;
     }
     .wp-badge.selected {
       transform: translate(-50%, -50%) scale(1.18);
@@ -106,15 +113,14 @@ export function buildRadarMapHtml(): string {
       });
       L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-      var darkTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO | Radar: RainViewer',
+      var darkTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap | Radar: RainViewer',
         maxZoom: 18,
-        subdomains: 'abcd'
+        className: 'dark-basemap-tiles'
       });
-      var lightTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO | Radar: RainViewer',
-        maxZoom: 18,
-        subdomains: 'abcd'
+      var lightTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap | Radar: RainViewer',
+        maxZoom: 18
       });
       var currentBasemap = 'dark';
       darkTiles.addTo(map);
