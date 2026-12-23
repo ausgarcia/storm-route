@@ -9,6 +9,10 @@ import {
 import { sampleRouteWaypoints } from '../routeSampler';
 import { evaluateWaypointAtDeparture, findClosestHourIndex } from '../weather';
 import {
+  buildLocalForecastFieldSvg,
+  pickLocalDrivingCall,
+} from '../widgetData';
+import {
   assessResidualRoadHazard,
   classifyDrivingHazard,
 } from '../weatherClassifier';
@@ -292,5 +296,35 @@ describe('forecastGrid', () => {
     expect(warmRain.severity).toBe('clear');
     expect(warmRain.intensity).toBe(0);
     expect(warmRain.reason).toBeNull();
+  });
+
+  it('produces Leave Now / Wait +Nh local driving calls and valid Forecast Field SVG', () => {
+    const leaveBeforeStorm = pickLocalDrivingCall([
+      { offsetHours: 0, score: 5, severity: 'clear', summary: 'Clear', tempF: 36 },
+      { offsetHours: 1, score: 15, severity: 'clear', summary: 'Cloudy', tempF: 35 },
+      { offsetHours: 2, score: 70, severity: 'warning', summary: 'Moderate Snow', tempF: 30 },
+    ]);
+    expect(leaveBeforeStorm.actionCall).toBe('LEAVE NOW');
+    expect(leaveBeforeStorm.detailLine).toContain('in ~2h');
+
+    const waitTwoHours = pickLocalDrivingCall([
+      { offsetHours: 0, score: 66, severity: 'warning', summary: 'Moderate Snow', tempF: 29 },
+      { offsetHours: 1, score: 55, severity: 'warning', summary: 'Snow', tempF: 30 },
+      { offsetHours: 2, score: 12, severity: 'clear', summary: 'Partly Cloudy', tempF: 32 },
+    ]);
+    expect(waitTwoHours.actionCall).toBe('WAIT 2 HRS');
+
+    const svg = buildLocalForecastFieldSvg({
+      bounds: [
+        [41.5, -88.0],
+        [42.2, -87.2],
+      ],
+      rows: 3,
+      cols: 3,
+      values: [0, 0.2, 0.5, 0.1, 0.75, 0.9, 0, 0.3, 0.4],
+      timeLabel: 'Now',
+    });
+    expect(svg.startsWith('<svg')).toBe(true);
+    expect(svg).toContain('radialGradient');
   });
 });

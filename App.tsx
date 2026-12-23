@@ -26,6 +26,20 @@ import {
   reevaluateTripAtDeparture,
 } from './src/services/tripPlanner';
 import {
+  buildCommuteSnapshotFromAnalysis,
+  clearSavedCommuteRoute,
+  getSavedCommuteRoute,
+  refreshLocalDrivingWidgetSnapshot,
+  saveCommuteRoute,
+  saveCommuteSnapshot,
+  SavedCommute,
+  saveLastLocation,
+} from './src/services/widgetData';
+import {
+  pushLocalDrivingWidgetUpdate,
+  pushSavedRouteWidgetUpdate,
+} from './src/widgets/widgetSync';
+import {
   AnalyzedRoute,
   LatLon,
   MapLayerMode,
@@ -133,6 +147,7 @@ function StormRouteScreen() {
 
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [savedCommute, setSavedCommute] = useState<SavedCommute | null>(null);
 
   // Global RainViewer live radar & Forecast Field layer state
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
@@ -145,6 +160,11 @@ function StormRouteScreen() {
     AsyncStorage.getItem(UNITS_STORAGE_KEY)
       .then((val) => {
         if (val === 'imperial' || val === 'metric') setUnits(val);
+      })
+      .catch(() => {});
+    getSavedCommuteRoute()
+      .then((saved) => {
+        if (saved) setSavedCommute(saved);
       })
       .catch(() => {});
   }, []);
@@ -202,6 +222,10 @@ function StormRouteScreen() {
         setUserLocation({ lat, lon });
         const place = await reverseGeocode(lat, lon);
         setOrigin(place);
+        saveLastLocation(lat, lon, place.name || 'Current Area')
+          .then((loc) => refreshLocalDrivingWidgetSnapshot(loc))
+          .then((snap) => pushLocalDrivingWidgetUpdate(snap))
+          .catch(() => {});
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
@@ -214,6 +238,10 @@ function StormRouteScreen() {
         setUserLocation({ lat, lon });
         const place = await reverseGeocode(lat, lon);
         setOrigin(place);
+        saveLastLocation(lat, lon, place.name || 'Current Area')
+          .then((loc) => refreshLocalDrivingWidgetSnapshot(loc))
+          .then((snap) => pushLocalDrivingWidgetUpdate(snap))
+          .catch(() => {});
       }
     } catch {
       setErrorText('Could not get current location. Enter a starting city manually.');
@@ -243,6 +271,11 @@ function StormRouteScreen() {
         setFitBoundsKey(`${from.id}_${to.id}_${Date.now()}`);
         setLayerMode('gradient');
         setSearchOpen(false);
+        // Keep local driving widget location fresh in the background
+        saveLastLocation(from.lat, from.lon, from.name || 'Current Area')
+          .then((loc) => refreshLocalDrivingWidgetSnapshot(loc))
+          .then((snap) => pushLocalDrivingWidgetUpdate(snap))
+          .catch(() => {});
       } catch (err) {
         setErrorText(
           err instanceof Error ? err.message : 'Unable to analyze route weather.'
@@ -390,6 +423,31 @@ function StormRouteScreen() {
     origin,
     destination,
   ]);
+
+  const isPinnedToWidget = useMemo(() => {
+    if (!savedCommute || !origin || !destination) return false;
+    return (
+      Math.abs(savedCommute.origin.lat - origin.lat) < 0.01 &&
+      Math.abs(savedCommute.origin.lon - origin.lon) < 0.01 &&
+      Math.abs(savedCommute.destination.lat - destination.lat) < 0.01 &&
+      Math.abs(savedCommute.destination.lon - destination.lon) < 0.01
+    );
+  }, [savedCommute, origin, destination]);
+
+  const handleTogglePinWidget = useCallback(async () => {
+    if (!origin || !destination || !activeRoute) return;
+    if (isPinnedToWidget) {
+      await clearSavedCommuteRoute();
+      setSavedCommute(null);
+      await pushSavedRouteWidgetUpdate(null);
+    } else {
+      const saved = await saveCommuteRoute(origin, destination);
+      setSavedCommute(saved);
+      const snap = buildCommuteSnapshotFromAnalysis(origin, destination, activeRoute);
+      await saveCommuteSnapshot(snap);
+      await pushSavedRouteWidgetUpdate(snap);
+    }
+  }, [origin, destination, activeRoute, isPinnedToWidget]);
 
   const handleSelectWaypointFromTimeline = useCallback((idx: number) => {
     setSelectedWaypointIndex(idx);
@@ -561,6 +619,8 @@ function StormRouteScreen() {
           selectedWaypointIndex={selectedWaypointIndex}
           onSelectWaypoint={handleSelectWaypointFromTimeline}
           units={units}
+          isPinnedToWidget={isPinnedToWidget}
+          onTogglePinWidget={handleTogglePinWidget}
         />
       )}
     </ScrollView>

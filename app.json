@@ -30,6 +30,37 @@
         {
           "locationWhenInUsePermission": "StormRoute uses your location to check weather along your drive."
         }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "SavedRouteWidget",
+              "label": "StormRoute Commute",
+              "description": "Watch a pinned commute route for weather hazards and safer departure windows.",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/widget-preview-commute.png",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "LocalDrivingWidget",
+              "label": "StormRoute Local Alert",
+              "description": "Immediate-area Forecast Field mini-map with Leave Now or Wait guidance.",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "previewImage": "./assets/widget-preview-local.png",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
       ]
     ],
     "web": {

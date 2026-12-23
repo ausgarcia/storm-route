@@ -22,6 +22,8 @@ interface HazardSummaryPanelProps {
   selectedWaypointIndex: number | null;
   onSelectWaypoint: (index: number) => void;
   units: UnitSystem;
+  isPinnedToWidget?: boolean;
+  onTogglePinWidget?: () => void;
 }
 
 const CHART_OFFSETS = [0, 1, 2, 3, 6, 9];
@@ -35,6 +37,8 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
   selectedWaypointIndex,
   onSelectWaypoint,
   units,
+  isPinnedToWidget,
+  onTogglePinWidget,
 }) => {
   const [showFullTimeline, setShowFullTimeline] = useState(false);
   const active = analyzedRoutes[selectedRouteIndex];
@@ -114,9 +118,28 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
                 : `${meta.label.toUpperCase()} ON ROUTE`}
             </Text>
           </View>
-          <Text style={styles.heroEta}>
-            ETA {arrivalWp ? formatClockTime(arrivalWp.etaIso) : '--:--'}
-          </Text>
+          {onTogglePinWidget ? (
+            <Pressable
+              onPress={onTogglePinWidget}
+              style={[
+                styles.pinWidgetBtn,
+                isPinnedToWidget && styles.pinWidgetBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pinWidgetText,
+                  isPinnedToWidget && styles.pinWidgetTextActive,
+                ]}
+              >
+                {isPinnedToWidget ? '★ Widget Pinned' : '☆ Pin to Widget'}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.heroEta}>
+              ETA {arrivalWp ? formatClockTime(arrivalWp.etaIso) : '--:--'}
+            </Text>
+          )}
         </View>
 
         <Text style={styles.heroHeadline}>{active.headline}</Text>
@@ -556,6 +579,27 @@ const styles = StyleSheet.create({
   heroEta: {
     color: '#CBD5E1',
     fontSize: 12,
+    fontWeight: '800',
+  },
+  pinWidgetBtn: {
+    backgroundColor: 'rgba(148, 163, 184, 0.12)',
+    borderColor: '#334155',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pinWidgetBtnActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.18)',
+    borderColor: '#38BDF8',
+  },
+  pinWidgetText: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  pinWidgetTextActive: {
+    color: '#7DD3FC',
     fontWeight: '800',
   },
   heroHeadline: {
