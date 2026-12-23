@@ -38,11 +38,9 @@ export function SavedRouteWidget({
         style={{
           height: 'match_parent',
           width: 'match_parent',
-          backgroundColor: '#070D1A',
-          borderRadius: 18,
-          borderWidth: 1,
-          borderColor: '#1E293B',
-          paddingHorizontal: 12,
+          backgroundColor: '#0B1324',
+          borderRadius: 24,
+          paddingHorizontal: 14,
           paddingVertical: 10,
           justifyContent: 'center',
           flexGap: 4,
@@ -92,12 +90,10 @@ export function SavedRouteWidget({
       style={{
         height: 'match_parent',
         width: 'match_parent',
-        backgroundColor: '#070D1A',
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: '#1E293B',
-        paddingHorizontal: 12,
-        paddingVertical: isCompactHeight ? 8 : 11,
+        backgroundColor: '#0B1324',
+        borderRadius: 24,
+        paddingHorizontal: 14,
+        paddingVertical: isCompactHeight ? 8 : 12,
         justifyContent: 'center',
         flexGap: isCompactHeight ? 5 : 8,
       }}
@@ -158,12 +154,10 @@ export function SavedRouteWidget({
             clickAction="REFRESH_COMMUTE"
             accessibilityLabel="Refresh commute weather"
             style={{
-              backgroundColor: '#111C33',
+              backgroundColor: '#162238',
               borderRadius: 999,
-              paddingHorizontal: 6,
-              paddingVertical: 1,
-              borderWidth: 1,
-              borderColor: '#1E293B',
+              paddingHorizontal: 7,
+              paddingVertical: 2,
             }}
           >
             <TextWidget

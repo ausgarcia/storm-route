@@ -12,11 +12,10 @@ const FALLBACK_SVG =
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140">` +
   `<defs><clipPath id="rc"><rect width="140" height="140" rx="22" ry="22"/></clipPath></defs>` +
   `<g clip-path="url(#rc)">` +
-  `<rect width="140" height="140" fill="#0B1528"/>` +
+  `<rect width="140" height="140" fill="#111D35"/>` +
   `<circle cx="70" cy="70" r="52" fill="none" stroke="#38BDF8" stroke-width="1.2" opacity="0.3"/>` +
   `<circle cx="70" cy="70" r="32" fill="none" stroke="#38BDF8" stroke-width="1.2" opacity="0.35"/>` +
   `<circle cx="70" cy="70" r="4.5" fill="#38BDF8" stroke="#F8FAFC" stroke-width="1.6"/>` +
-  `<rect x="0.75" y="0.75" width="138.5" height="138.5" rx="21.5" ry="21.5" fill="none" stroke="#1E293B" stroke-width="1.5"/>` +
   `</g></svg>`;
 
 export function LocalDrivingWidget({
@@ -35,11 +34,9 @@ export function LocalDrivingWidget({
         style={{
           height: 'match_parent',
           width: 'match_parent',
-          backgroundColor: '#070D1A',
-          borderRadius: 18,
-          borderWidth: 1,
-          borderColor: '#1E293B',
-          padding: 10,
+          backgroundColor: '#0B1324',
+          borderRadius: 24,
+          padding: 12,
           flexDirection: 'row',
           alignItems: 'center',
           flexGap: 10,
@@ -99,12 +96,10 @@ export function LocalDrivingWidget({
       style={{
         height: 'match_parent',
         width: 'match_parent',
-        backgroundColor: '#070D1A',
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: '#1E293B',
-        paddingHorizontal: 11,
-        paddingVertical: isCompactHeight ? 8 : 11,
+        backgroundColor: '#0B1324',
+        borderRadius: 24,
+        paddingHorizontal: 13,
+        paddingVertical: isCompactHeight ? 8 : 12,
         flexDirection: 'row',
         alignItems: 'center',
         flexGap: 11,
@@ -156,12 +151,10 @@ export function LocalDrivingWidget({
             clickAction="REFRESH_LOCAL"
             accessibilityLabel="Refresh local driving weather"
             style={{
-              backgroundColor: '#111C33',
+              backgroundColor: '#162238',
               borderRadius: 999,
-              paddingHorizontal: 6,
-              paddingVertical: 1,
-              borderWidth: 1,
-              borderColor: '#1E293B',
+              paddingHorizontal: 7,
+              paddingVertical: 2,
             }}
           >
             <TextWidget
