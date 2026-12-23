@@ -115,6 +115,28 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
         </View>
       </View>
 
+      {/* Floating vertical severity KEY (left side of map, never looks like a timeline) */}
+      {layerMode === 'gradient' && hasForecastField && (
+        <View style={styles.verticalKeyCard} pointerEvents="none">
+          <Text style={styles.verticalKeyHeader}>KEY</Text>
+          <View style={styles.verticalKeyBody}>
+            <View style={styles.verticalKeyStrip}>
+              <View style={[styles.verticalKeySeg, { backgroundColor: '#E879F9' }]} />
+              <View style={[styles.verticalKeySeg, { backgroundColor: '#EF4444' }]} />
+              <View style={[styles.verticalKeySeg, { backgroundColor: '#F97316' }]} />
+              <View style={[styles.verticalKeySeg, { backgroundColor: '#EAB308' }]} />
+              <View style={[styles.verticalKeySeg, { backgroundColor: '#22C55E' }]} />
+            </View>
+            <View style={styles.verticalKeyLabels}>
+              <Text style={[styles.verticalKeyLabel, { color: '#F472B6' }]}>Severe</Text>
+              <Text style={[styles.verticalKeyLabel, { color: '#FB923C' }]}>Hazard</Text>
+              <Text style={[styles.verticalKeyLabel, { color: '#FACC15' }]}>Caution</Text>
+              <Text style={[styles.verticalKeyLabel, { color: '#4ADE80' }]}>Clear</Text>
+            </View>
+          </View>
+        </View>
+      )}
+
       {/* Bottom HUD: Live Radar Scrubber OR Forecast Field Departure Scrubber */}
       {layerMode === 'radar' && frames.length > 0 && (
         <View style={styles.scrubberBar}>
@@ -177,13 +199,6 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
               {forecastTimeLabel ? (
                 <Text style={styles.scaleWindow}>{forecastTimeLabel}</Text>
               ) : null}
-            </View>
-            <View style={styles.scaleBar}>
-              <View style={[styles.scaleSeg, { backgroundColor: '#22C55E' }]} />
-              <View style={[styles.scaleSeg, { backgroundColor: '#EAB308' }]} />
-              <View style={[styles.scaleSeg, { backgroundColor: '#F97316' }]} />
-              <View style={[styles.scaleSeg, { backgroundColor: '#EF4444' }]} />
-              <View style={[styles.scaleSeg, { backgroundColor: '#E879F9' }]} />
             </View>
           </View>
 
@@ -373,18 +388,48 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.4,
   },
+  verticalKeyCard: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(6, 10, 19, 0.88)',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    gap: 4,
+  },
+  verticalKeyHeader: {
+    color: '#94A3B8',
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  verticalKeyBody: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 6,
+  },
+  verticalKeyStrip: {
+    width: 6,
+    height: 76,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  verticalKeySeg: {
+    flex: 1,
+  },
+  verticalKeyLabels: {
+    height: 76,
+    justifyContent: 'space-between',
+  },
+  verticalKeyLabel: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    lineHeight: 11,
+  },
   scaleWindow: {
     color: '#F8FAFC',
     fontSize: 13,
     fontWeight: '800',
-  },
-  scaleBar: {
-    flexDirection: 'row',
-    height: 6,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  scaleSeg: {
-    flex: 1,
   },
 });

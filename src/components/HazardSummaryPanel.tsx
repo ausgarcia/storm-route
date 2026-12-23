@@ -162,6 +162,46 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
           </View>
         </View>
 
+        {/* Above-the-Fold Primary Recommendation Action Banner */}
+        {active.bestAlternativeDeparture ? (
+          <Pressable
+            onPress={() =>
+              onChangeDepartureOffset(
+                departureOffsetHours + active.bestAlternativeDeparture!.offsetHours
+              )
+            }
+            style={styles.recHeroBanner}
+          >
+            <View style={styles.recHeroLeft}>
+              <Text style={styles.recHeroKicker}>★ RECOMMENDED</Text>
+              <Text style={styles.recHeroTitle}>
+                Leave +{active.bestAlternativeDeparture.offsetHours}h later ·{' '}
+                {formatClockTime(active.bestAlternativeDeparture.departureIso)}
+              </Text>
+              <Text style={styles.recHeroSub} numberOfLines={1}>
+                {active.bestAlternativeDeparture.summary}
+              </Text>
+            </View>
+            <View style={styles.recHeroCta}>
+              <Text style={styles.recHeroCtaText}>
+                Apply +{active.bestAlternativeDeparture.offsetHours}h →
+              </Text>
+            </View>
+          </Pressable>
+        ) : active.worstSeverity === 'clear' ? (
+          <View style={styles.recHeroOptimal}>
+            <Text style={styles.recHeroOptimalText}>
+              ✓ RECOMMENDED · Leave now — best departure window
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.recHeroDelay}>
+            <Text style={styles.recHeroDelayText}>
+              ⚠ RECOMMENDED · Delay travel if possible (no clearer window in 12h)
+            </Text>
+          </View>
+        )}
+
         {/* Proportional Color-Coded Drive Gradient Bar */}
         <View style={styles.gradientWrap}>
           <View style={styles.gradientBar}>
@@ -640,6 +680,75 @@ const styles = StyleSheet.create({
   departureBannerEta: {
     color: '#E2E8F0',
     fontSize: 15,
+    fontWeight: '800',
+  },
+  recHeroBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: '#10B981',
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  recHeroLeft: {
+    flex: 1,
+    gap: 2,
+  },
+  recHeroKicker: {
+    color: '#34D399',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  recHeroTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  recHeroSub: {
+    color: '#A7F3D0',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  recHeroCta: {
+    backgroundColor: '#10B981',
+    borderRadius: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  recHeroCtaText: {
+    color: '#04110B',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  recHeroOptimal: {
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderColor: 'rgba(16, 185, 129, 0.45)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  recHeroOptimalText: {
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  recHeroDelay: {
+    backgroundColor: 'rgba(245, 158, 11, 0.14)',
+    borderColor: 'rgba(245, 158, 11, 0.5)',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  recHeroDelayText: {
+    color: '#FBBF24',
+    fontSize: 12,
     fontWeight: '800',
   },
   gradientWrap: {

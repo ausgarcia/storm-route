@@ -35,22 +35,32 @@ async function resolveBestLocalLocation() {
 
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   const { widgetInfo, widgetAction, renderWidget } = props;
+  const { width, height } = widgetInfo;
 
   if (widgetAction === 'WIDGET_DELETED') {
     return;
   }
 
   if (widgetInfo.widgetName === 'SavedRouteWidget') {
-    // Render cached snapshot immediately if available, then refresh live
     const cached = await getCachedCommuteSnapshot();
     if (cached && widgetAction !== 'WIDGET_CLICK') {
-      renderWidget(<SavedRouteWidget snapshot={cached} />);
+      renderWidget(
+        <SavedRouteWidget snapshot={cached} width={width} height={height} />
+      );
     }
     try {
       const fresh = await refreshCommuteWidgetSnapshot();
-      renderWidget(<SavedRouteWidget snapshot={fresh ?? cached} />);
+      renderWidget(
+        <SavedRouteWidget
+          snapshot={fresh ?? cached}
+          width={width}
+          height={height}
+        />
+      );
     } catch {
-      renderWidget(<SavedRouteWidget snapshot={cached} />);
+      renderWidget(
+        <SavedRouteWidget snapshot={cached} width={width} height={height} />
+      );
     }
     return;
   }
@@ -58,14 +68,24 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   if (widgetInfo.widgetName === 'LocalDrivingWidget') {
     const cached = await getCachedLocalSnapshot();
     if (cached && widgetAction !== 'WIDGET_CLICK') {
-      renderWidget(<LocalDrivingWidget snapshot={cached} />);
+      renderWidget(
+        <LocalDrivingWidget snapshot={cached} width={width} height={height} />
+      );
     }
     try {
       const loc = await resolveBestLocalLocation();
       const fresh = await refreshLocalDrivingWidgetSnapshot(loc);
-      renderWidget(<LocalDrivingWidget snapshot={fresh ?? cached} />);
+      renderWidget(
+        <LocalDrivingWidget
+          snapshot={fresh ?? cached}
+          width={width}
+          height={height}
+        />
+      );
     } catch {
-      renderWidget(<LocalDrivingWidget snapshot={cached} />);
+      renderWidget(
+        <LocalDrivingWidget snapshot={cached} width={width} height={height} />
+      );
     }
   }
 }

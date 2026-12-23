@@ -13,7 +13,13 @@ export async function pushSavedRouteWidgetUpdate(
   try {
     await requestWidgetUpdate({
       widgetName: 'SavedRouteWidget',
-      renderWidget: () => <SavedRouteWidget snapshot={snapshot} />,
+      renderWidget: (info) => (
+        <SavedRouteWidget
+          snapshot={snapshot}
+          width={info.width}
+          height={info.height}
+        />
+      ),
       widgetNotFound: () => {
         // User has not added the widget to their home screen yet.
       },
@@ -29,7 +35,13 @@ export async function pushLocalDrivingWidgetUpdate(
   try {
     await requestWidgetUpdate({
       widgetName: 'LocalDrivingWidget',
-      renderWidget: () => <LocalDrivingWidget snapshot={snapshot} />,
+      renderWidget: (info) => (
+        <LocalDrivingWidget
+          snapshot={snapshot}
+          width={info.width}
+          height={info.height}
+        />
+      ),
       widgetNotFound: () => {
         // User has not added the widget to their home screen yet.
       },

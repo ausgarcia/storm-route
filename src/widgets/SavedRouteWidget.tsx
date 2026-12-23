@@ -19,9 +19,18 @@ const LEVEL_LABEL: Record<HazardSeverity, string> = {
 
 export interface SavedRouteWidgetProps {
   snapshot: CommuteWidgetSnapshot | null;
+  width?: number;
+  height?: number;
 }
 
-export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
+export function SavedRouteWidget({
+  snapshot,
+  width = 320,
+  height = 90,
+}: SavedRouteWidgetProps) {
+  const isCompactHeight = height < 115;
+  const isNarrow = width < 220;
+
   if (!snapshot) {
     return (
       <FlexWidget
@@ -30,57 +39,42 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
           height: 'match_parent',
           width: 'match_parent',
           backgroundColor: '#070D1A',
-          borderRadius: 20,
+          borderRadius: 18,
           borderWidth: 1,
           borderColor: '#1E293B',
-          padding: 14,
-          justifyContent: 'space-between',
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          justifyContent: 'center',
+          flexGap: 4,
         }}
       >
-        <FlexWidget
+        <TextWidget
+          text="STORMROUTE · COMMUTE"
           style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            width: 'match_parent',
+            fontSize: 9,
+            fontWeight: '800',
+            color: '#38BDF8',
+            letterSpacing: 0.6,
           }}
-        >
+        />
+        <TextWidget
+          text="No watched route"
+          style={{
+            fontSize: 14,
+            fontWeight: '800',
+            color: '#F8FAFC',
+          }}
+        />
+        {!isCompactHeight && (
           <TextWidget
-            text="STORMROUTE · COMMUTE"
+            text="Tap to open & Pin a route"
             style={{
-              fontSize: 10,
-              fontWeight: '800',
-              color: '#38BDF8',
-              letterSpacing: 0.6,
-            }}
-          />
-          <TextWidget
-            text="PIN A ROUTE"
-            style={{
-              fontSize: 10,
-              fontWeight: '800',
+              fontSize: 11,
               color: '#94A3B8',
             }}
+            maxLines={1}
           />
-        </FlexWidget>
-        <FlexWidget style={{ flexGap: 4 }}>
-          <TextWidget
-            text="No watched route yet"
-            style={{
-              fontSize: 16,
-              fontWeight: '800',
-              color: '#F8FAFC',
-            }}
-          />
-          <TextWidget
-            text="Tap to open StormRoute and tap Pin Widget on any route."
-            style={{
-              fontSize: 12,
-              color: '#94A3B8',
-            }}
-            maxLines={2}
-          />
-        </FlexWidget>
+        )}
       </FlexWidget>
     );
   }
@@ -89,7 +83,7 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
   const badgeText = LEVEL_LABEL[snapshot.severity];
   const segments =
     snapshot.segmentSeverities.length > 0
-      ? snapshot.segmentSeverities.slice(0, 12)
+      ? snapshot.segmentSeverities.slice(0, isNarrow ? 6 : 10)
       : [snapshot.severity];
 
   return (
@@ -99,14 +93,16 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
         height: 'match_parent',
         width: 'match_parent',
         backgroundColor: '#070D1A',
-        borderRadius: 20,
+        borderRadius: 18,
         borderWidth: 1,
         borderColor: '#1E293B',
-        padding: 14,
-        justifyContent: 'space-between',
+        paddingHorizontal: 12,
+        paddingVertical: isCompactHeight ? 8 : 11,
+        justifyContent: 'center',
+        flexGap: isCompactHeight ? 5 : 8,
       }}
     >
-      {/* Top Row: Label + Hazard Badge + Refresh */}
+      {/* Top Row: Route Title (compact) or Kicker + Badge + Refresh */}
       <FlexWidget
         style={{
           flexDirection: 'row',
@@ -116,33 +112,43 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
         }}
       >
         <TextWidget
-          text="STORMROUTE · COMMUTE"
-          style={{
-            fontSize: 10,
-            fontWeight: '800',
-            color: '#38BDF8',
-            letterSpacing: 0.6,
-          }}
+          text={isCompactHeight ? snapshot.routeTitle : 'STORMROUTE · COMMUTE'}
+          maxLines={1}
+          truncate="END"
+          style={
+            isCompactHeight
+              ? {
+                  fontSize: 13,
+                  fontWeight: '800',
+                  color: '#F8FAFC',
+                }
+              : {
+                  fontSize: 9,
+                  fontWeight: '800',
+                  color: '#38BDF8',
+                  letterSpacing: 0.6,
+                }
+          }
         />
         <FlexWidget
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            flexGap: 6,
+            flexGap: 5,
           }}
         >
           <FlexWidget
             style={{
               backgroundColor: badgeColor,
               borderRadius: 999,
-              paddingHorizontal: 8,
+              paddingHorizontal: 7,
               paddingVertical: 2,
             }}
           >
             <TextWidget
               text={badgeText}
               style={{
-                fontSize: 9,
+                fontSize: 8.5,
                 fontWeight: '900',
                 color: '#060A13',
               }}
@@ -154,8 +160,8 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
             style={{
               backgroundColor: '#111C33',
               borderRadius: 999,
-              paddingHorizontal: 7,
-              paddingVertical: 2,
+              paddingHorizontal: 6,
+              paddingVertical: 1,
               borderWidth: 1,
               borderColor: '#1E293B',
             }}
@@ -163,7 +169,7 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
             <TextWidget
               text="↻"
               style={{
-                fontSize: 11,
+                fontSize: 10,
                 fontWeight: '800',
                 color: '#E2E8F0',
               }}
@@ -172,41 +178,45 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
         </FlexWidget>
       </FlexWidget>
 
-      {/* Route Title & Meta */}
-      <FlexWidget
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          width: 'match_parent',
-        }}
-      >
-        <TextWidget
-          text={snapshot.routeTitle}
-          maxLines={1}
-          truncate="END"
+      {/* Route Title & Meta (shown on taller sizes) */}
+      {!isCompactHeight && (
+        <FlexWidget
           style={{
-            fontSize: 15,
-            fontWeight: '800',
-            color: '#F8FAFC',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            width: 'match_parent',
           }}
-        />
-        <TextWidget
-          text={snapshot.metaText}
-          style={{
-            fontSize: 11,
-            fontWeight: '700',
-            color: '#94A3B8',
-          }}
-        />
-      </FlexWidget>
+        >
+          <TextWidget
+            text={snapshot.routeTitle}
+            maxLines={1}
+            truncate="END"
+            style={{
+              fontSize: 15,
+              fontWeight: '800',
+              color: '#F8FAFC',
+            }}
+          />
+          {!isNarrow && (
+            <TextWidget
+              text={snapshot.metaText}
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: '#94A3B8',
+              }}
+            />
+          )}
+        </FlexWidget>
+      )}
 
       {/* Color-Coded Drive Gradient Bar */}
       <FlexWidget
         style={{
           flexDirection: 'row',
           width: 'match_parent',
-          height: 8,
+          height: isCompactHeight ? 6 : 8,
           borderRadius: 4,
           overflow: 'hidden',
           flexGap: 2,
@@ -239,19 +249,21 @@ export function SavedRouteWidget({ snapshot }: SavedRouteWidgetProps) {
           maxLines={1}
           truncate="END"
           style={{
-            fontSize: 13,
+            fontSize: isCompactHeight ? 11.5 : 13,
             fontWeight: '800',
             color: badgeColor,
           }}
         />
-        <TextWidget
-          text={snapshot.updatedLabel}
-          style={{
-            fontSize: 10,
-            fontWeight: '600',
-            color: '#64748B',
-          }}
-        />
+        {!isNarrow && (
+          <TextWidget
+            text={snapshot.updatedLabel}
+            style={{
+              fontSize: 9.5,
+              fontWeight: '600',
+              color: '#64748B',
+            }}
+          />
+        )}
       </FlexWidget>
     </FlexWidget>
   );

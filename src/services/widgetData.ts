@@ -66,6 +66,13 @@ const SEVERITY_SCORE: Record<HazardSeverity, number> = {
   severe: 95,
 };
 
+const SEVERITY_DISPLAY: Record<HazardSeverity, string> = {
+  clear: 'Clear',
+  advisory: 'Caution',
+  warning: 'Hazard',
+  severe: 'Severe',
+};
+
 function formatShortTime(date: Date): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
@@ -186,7 +193,7 @@ export function buildCommuteSnapshotFromAnalysis(
     const target =
       best.worstSeverity === 'clear'
         ? 'Clears out'
-        : `Drops to ${best.worstSeverity}`;
+        : `Drops to ${SEVERITY_DISPLAY[best.worstSeverity]}`;
     verdictTitle = `Wait +${best.offsetHours}h · ${target}`;
     verdictDetail = analysis.headline;
   } else if (analysis.worstSeverity === 'advisory') {
@@ -281,13 +288,15 @@ export function buildLocalForecastFieldSvg(
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">` +
     `<defs>` +
+    `<clipPath id="roundClip"><rect width="${size}" height="${size}" rx="22" ry="22"/></clipPath>` +
     `<radialGradient id="bg" cx="50%" cy="50%" r="70%">` +
     `<stop offset="0%" stop-color="#11203B"/>` +
     `<stop offset="100%" stop-color="#050A14"/>` +
     `</radialGradient>` +
     defs.join('') +
     `</defs>` +
-    `<rect width="${size}" height="${size}" rx="18" ry="18" fill="url(#bg)"/>` +
+    `<g clip-path="url(#roundClip)">` +
+    `<rect width="${size}" height="${size}" fill="url(#bg)"/>` +
     blobs.join('') +
     `<circle cx="70" cy="70" r="54" fill="none" stroke="#38BDF8" stroke-width="1" opacity="0.28"/>` +
     `<circle cx="70" cy="70" r="34" fill="none" stroke="#38BDF8" stroke-width="1" opacity="0.32"/>` +
@@ -296,6 +305,8 @@ export function buildLocalForecastFieldSvg(
     `<line x1="12" y1="70" x2="128" y2="70" stroke="#38BDF8" stroke-width="0.8" opacity="0.22"/>` +
     `<circle cx="70" cy="70" r="7.5" fill="#38BDF8" opacity="0.28"/>` +
     `<circle cx="70" cy="70" r="4.2" fill="#38BDF8" stroke="#F8FAFC" stroke-width="1.6"/>` +
+    `<rect x="0.75" y="0.75" width="${size - 1.5}" height="${size - 1.5}" rx="21.5" ry="21.5" fill="none" stroke="#1E293B" stroke-width="1.5"/>` +
+    `</g>` +
     `</svg>`
   );
 }
@@ -445,8 +456,10 @@ export async function refreshLocalDrivingWidgetSnapshot(
     const summary =
       active.severity !== 'clear'
         ? active.conditionLabel
-        : residual.severity !== 'clear' && residual.reason
-          ? 'Lingering snow/ice'
+        : residual.intensity >= 0.18
+          ? residual.reason?.toLowerCase().includes('ice')
+            ? 'Icy roads'
+            : 'Lingering snow/ice'
           : active.conditionLabel;
 
     const tempF = Math.round(
