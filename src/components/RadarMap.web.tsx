@@ -5,9 +5,14 @@ import { buildRadarMapHtml, MapStatePayload } from './RadarMapHtml';
 export interface RadarMapProps {
   state: MapStatePayload;
   onSelectWaypoint: (index: number) => void;
+  onMapClick?: (lat: number, lon: number) => void;
 }
 
-export const RadarMap: React.FC<RadarMapProps> = ({ state, onSelectWaypoint }) => {
+export const RadarMap: React.FC<RadarMapProps> = ({
+  state,
+  onSelectWaypoint,
+  onMapClick,
+}) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [ready, setReady] = useState(false);
   const html = useMemo(() => buildRadarMapHtml(), []);
@@ -20,6 +25,12 @@ export const RadarMap: React.FC<RadarMapProps> = ({ state, onSelectWaypoint }) =
           setReady(true);
         } else if (msg?.type === 'selectWaypoint' && typeof msg.index === 'number') {
           onSelectWaypoint(msg.index);
+        } else if (
+          msg?.type === 'mapClick' &&
+          typeof msg.lat === 'number' &&
+          typeof msg.lon === 'number'
+        ) {
+          onMapClick?.(msg.lat, msg.lon);
         }
       } catch {
         // ignore non-JSON messages
@@ -27,7 +38,7 @@ export const RadarMap: React.FC<RadarMapProps> = ({ state, onSelectWaypoint }) =
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [onSelectWaypoint]);
+  }, [onSelectWaypoint, onMapClick]);
 
   useEffect(() => {
     if (!ready || !iframeRef.current?.contentWindow) return;

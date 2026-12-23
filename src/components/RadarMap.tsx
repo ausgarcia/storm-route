@@ -6,13 +6,18 @@ import { buildRadarMapHtml, MapStatePayload } from './RadarMapHtml';
 export interface RadarMapProps {
   state: MapStatePayload;
   onSelectWaypoint: (index: number) => void;
+  onMapClick?: (lat: number, lon: number) => void;
 }
 
 const TypedWebView = WebView as unknown as React.ComponentType<
   WebViewProps & { ref?: React.Ref<{ injectJavaScript: (script: string) => void }> }
 >;
 
-export const RadarMap: React.FC<RadarMapProps> = ({ state, onSelectWaypoint }) => {
+export const RadarMap: React.FC<RadarMapProps> = ({
+  state,
+  onSelectWaypoint,
+  onMapClick,
+}) => {
   const webViewRef = useRef<{ injectJavaScript: (script: string) => void } | null>(null);
   const [ready, setReady] = useState(false);
   const html = useMemo(() => buildRadarMapHtml(), []);
@@ -32,6 +37,12 @@ export const RadarMap: React.FC<RadarMapProps> = ({ state, onSelectWaypoint }) =
         setReady(true);
       } else if (msg.type === 'selectWaypoint' && typeof msg.index === 'number') {
         onSelectWaypoint(msg.index);
+      } else if (
+        msg.type === 'mapClick' &&
+        typeof msg.lat === 'number' &&
+        typeof msg.lon === 'number'
+      ) {
+        onMapClick?.(msg.lat, msg.lon);
       }
     } catch {
       // ignore malformed messages

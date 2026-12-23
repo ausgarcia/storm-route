@@ -31,6 +31,9 @@ export interface MapStatePayload {
   focusWaypointIndex: number | null;
   fitBoundsKey: string;
   center?: [number, number];
+  pinDropTarget?: 'origin' | 'destination' | null;
+  draftOrigin?: [number, number] | null;
+  draftDestination?: [number, number] | null;
 }
 
 export function buildRadarMapHtml(): string {
@@ -147,9 +150,16 @@ export function buildRadarMapHtml(): string {
       var lastForecastKey = '';
       var routeGroup = L.layerGroup().addTo(map);
       var markerGroup = L.layerGroup().addTo(map);
+      var draftPinGroup = L.layerGroup().addTo(map);
       var markerMap = {};
       var lastFitKey = '';
       var lastFocusKey = '';
+      var activePinDropTarget = null;
+
+      map.on('click', function(e) {
+        if (!activePinDropTarget || !e || !e.latlng) return;
+        postBack({ type: 'mapClick', lat: e.latlng.lat, lon: e.latlng.lng });
+      });
 
       function lerp(a, b, t) { return a + (b - a) * t; }
       function smoothstep(t) { return t * t * (3 - 2 * t); }
@@ -397,6 +407,35 @@ export function buildRadarMapHtml(): string {
           })(wp.index);
 
           markerMap[wp.index] = marker;
+        }
+
+        // Pin-drop mode cursor & draft A/B pins before route is calculated
+        activePinDropTarget = state.pinDropTarget || null;
+        map.getContainer().style.cursor = activePinDropTarget ? 'crosshair' : '';
+        draftPinGroup.clearLayers();
+        if (waypoints.length === 0 || activePinDropTarget) {
+          if (state.draftOrigin && state.draftOrigin.length === 2) {
+            L.marker(state.draftOrigin, {
+              interactive: false,
+              zIndexOffset: 950,
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="end-pin" style="background:#2563eb">A</div>',
+                iconSize: [0, 0]
+              })
+            }).addTo(draftPinGroup);
+          }
+          if (state.draftDestination && state.draftDestination.length === 2) {
+            L.marker(state.draftDestination, {
+              interactive: false,
+              zIndexOffset: 950,
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="end-pin" style="background:#7c3aed">B</div>',
+                iconSize: [0, 0]
+              })
+            }).addTo(draftPinGroup);
+          }
         }
 
         // Fit bounds when route changes

@@ -121,6 +121,7 @@ function StormRouteScreen() {
 
   const [searchOpen, setSearchOpen] = useState(true);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [pinDropTarget, setPinDropTarget] = useState<'origin' | 'destination' | null>(null);
 
   const [departureOffsetHours, setDepartureOffsetHours] = useState(0);
   const [cachedRoutes, setCachedRoutes] = useState<CachedRouteData[]>([]);
@@ -269,6 +270,54 @@ function StormRouteScreen() {
     [cachedRoutes, layerMode]
   );
 
+  const handleStartPinDrop = useCallback(
+    (target: 'origin' | 'destination') => {
+      setPinDropTarget((prev) => {
+        const next = prev === target ? null : target;
+        if (next && !isWide) {
+          setMapExpanded(true);
+        }
+        return next;
+      });
+    },
+    [isWide]
+  );
+
+  const handleMapClick = useCallback(
+    async (lat: number, lon: number) => {
+      if (!pinDropTarget) return;
+      const target = pinDropTarget;
+      setPinDropTarget(null);
+      if (!isWide) setMapExpanded(false);
+
+      const provisional: PlaceSuggestion = {
+        id: `pin_${lat.toFixed(4)}_${lon.toFixed(4)}`,
+        name: `${lat.toFixed(3)}, ${lon.toFixed(3)}`,
+        subtitle: 'Resolving location...',
+        displayName: `Pin (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+        lat,
+        lon,
+      };
+
+      if (target === 'origin') setOrigin(provisional);
+      else setDestination(provisional);
+
+      const resolved = await reverseGeocode(lat, lon);
+      if (target === 'origin') {
+        setOrigin(resolved);
+        if (destination) {
+          runTripCheck(resolved, destination, departureOffsetHours);
+        }
+      } else {
+        setDestination(resolved);
+        if (origin) {
+          runTripCheck(origin, resolved, departureOffsetHours);
+        }
+      }
+    },
+    [pinDropTarget, isWide, origin, destination, departureOffsetHours, runTripCheck]
+  );
+
   const handleSwap = useCallback(() => {
     setOrigin(destination);
     setDestination(origin);
@@ -322,6 +371,9 @@ function StormRouteScreen() {
       focusWaypointIndex,
       fitBoundsKey: `${fitBoundsKey}_${selectedRouteIndex}`,
       center: userLocation ? [userLocation.lat, userLocation.lon] : undefined,
+      pinDropTarget,
+      draftOrigin: origin ? [origin.lat, origin.lon] : null,
+      draftDestination: destination ? [destination.lat, destination.lon] : null,
     };
   }, [
     activeRoute,
@@ -334,6 +386,9 @@ function StormRouteScreen() {
     selectedRouteIndex,
     units,
     userLocation,
+    pinDropTarget,
+    origin,
+    destination,
   ]);
 
   const handleSelectWaypointFromTimeline = useCallback((idx: number) => {
@@ -412,6 +467,8 @@ function StormRouteScreen() {
         bias={userLocation}
         onUseCurrentLocation={handleUseCurrentLocation}
         locating={locating}
+        onPickOnMap={() => handleStartPinDrop('origin')}
+        pickingOnMap={pinDropTarget === 'origin'}
       />
 
       <View style={styles.destRow}>
@@ -424,6 +481,8 @@ function StormRouteScreen() {
             value={destination}
             onSelect={setDestination}
             bias={origin ?? userLocation}
+            onPickOnMap={() => handleStartPinDrop('destination')}
+            pickingOnMap={pinDropTarget === 'destination'}
           />
         </View>
         <Pressable
@@ -517,7 +576,29 @@ function StormRouteScreen() {
           : styles.mapPaneMobile
       }
     >
-      <RadarMap state={mapState} onSelectWaypoint={handleSelectWaypointFromMap} />
+      <RadarMap
+        state={mapState}
+        onSelectWaypoint={handleSelectWaypointFromMap}
+        onMapClick={handleMapClick}
+      />
+      {pinDropTarget && (
+        <View style={styles.pinBannerWrap} pointerEvents="box-none">
+          <View style={styles.pinBanner}>
+            <Text style={styles.pinBannerText}>
+              Tap map to drop {pinDropTarget === 'origin' ? 'Start (A)' : 'Destination (B)'} pin
+            </Text>
+            <Pressable
+              onPress={() => {
+                setPinDropTarget(null);
+                if (!isWide) setMapExpanded(false);
+              }}
+              style={styles.pinBannerCancel}
+            >
+              <Text style={styles.pinBannerCancelText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
       <RadarControlsBar
         layerMode={layerMode}
         onChangeLayerMode={setLayerMode}
@@ -767,5 +848,39 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginTop: 2,
+  },
+  pinBannerWrap: {
+    position: 'absolute',
+    top: 48,
+    left: 12,
+    right: 12,
+    alignItems: 'center',
+    zIndex: 30,
+  },
+  pinBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(245, 158, 11, 0.95)',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    elevation: 6,
+  },
+  pinBannerText: {
+    color: '#0F172A',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  pinBannerCancel: {
+    backgroundColor: 'rgba(15, 23, 42, 0.2)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  pinBannerCancelText: {
+    color: '#0F172A',
+    fontSize: 11,
+    fontWeight: '800',
   },
 });
