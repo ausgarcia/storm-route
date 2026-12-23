@@ -34,6 +34,8 @@ import {
 } from './src/types/weather';
 import {
   formatClockTime,
+  formatDistance,
+  formatDuration,
   formatTemperature,
   SEVERITY_META,
 } from './src/utils/format';
@@ -116,6 +118,9 @@ function StormRouteScreen() {
   const [userLocation, setUserLocation] = useState<LatLon | null>(null);
   const [locating, setLocating] = useState(false);
 
+  const [searchOpen, setSearchOpen] = useState(true);
+  const [mapExpanded, setMapExpanded] = useState(false);
+
   const [departureOffsetHours, setDepartureOffsetHours] = useState(0);
   const [cachedRoutes, setCachedRoutes] = useState<CachedRouteData[]>([]);
   const [analyzedRoutes, setAnalyzedRoutes] = useState<AnalyzedRoute[]>([]);
@@ -134,7 +139,6 @@ function StormRouteScreen() {
   const [radarPlaying, setRadarPlaying] = useState(true);
   const [basemap, setBasemap] = useState<'dark' | 'light'>('dark');
 
-  // Load saved unit preference
   useEffect(() => {
     AsyncStorage.getItem(UNITS_STORAGE_KEY)
       .then((val) => {
@@ -151,7 +155,6 @@ function StormRouteScreen() {
     });
   }, []);
 
-  // Load live RainViewer radar frames on mount & refresh every 10 minutes
   useEffect(() => {
     let active = true;
     const loadRadar = async () => {
@@ -173,7 +176,6 @@ function StormRouteScreen() {
     };
   }, []);
 
-  // Animate radar loop
   useEffect(() => {
     if (!radarVisible || !radarPlaying || radarFrames.length < 2) return;
     const timer = setInterval(() => {
@@ -237,6 +239,7 @@ function StormRouteScreen() {
         setSelectedRouteIndex(0);
         setDepartureOffsetHours(offsetHours);
         setFitBoundsKey(`${from.id}_${to.id}_${Date.now()}`);
+        setSearchOpen(false);
       } catch (err) {
         setErrorText(
           err instanceof Error ? err.message : 'Unable to analyze route weather.'
@@ -336,89 +339,131 @@ function StormRouteScreen() {
     setSelectedWaypointIndex(idx);
   }, []);
 
-  const plannerPanel = (
+  // Compact Tactical HUD Header (Option B + D)
+  const hudHeader = (
+    <View style={styles.hudHeader}>
+      <View style={styles.hudLeft}>
+        {activeRoute && origin && destination ? (
+          <>
+            <Text style={styles.hudTitle} numberOfLines={1}>
+              {origin.name} → {destination.name}
+            </Text>
+            <Text style={styles.hudSub} numberOfLines={1}>
+              {formatDuration(activeRoute.route.durationSeconds)} ·{' '}
+              {formatDistance(activeRoute.route.distanceMeters, units)} ·{' '}
+              {departureOffsetHours === 0
+                ? 'Departing Now'
+                : `Departing +${departureOffsetHours}h`}
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.hudTitle}>StormRoute</Text>
+            <Text style={styles.hudSub}>Global Drive-Time Weather & Radar</Text>
+          </>
+        )}
+      </View>
+
+      <View style={styles.hudRight}>
+        {activeRoute && (
+          <View
+            style={[
+              styles.hudSevBadge,
+              { backgroundColor: SEVERITY_META[activeRoute.worstSeverity].mapColor },
+            ]}
+          >
+            <Text style={styles.hudSevText}>
+              {SEVERITY_META[activeRoute.worstSeverity].label.toUpperCase()}
+            </Text>
+          </View>
+        )}
+        <Pressable onPress={toggleUnits} style={styles.hudBtn}>
+          <Text style={styles.hudBtnText}>
+            {units === 'imperial' ? '°F' : '°C'}
+          </Text>
+        </Pressable>
+        {activeRoute && (
+          <Pressable
+            onPress={() => setSearchOpen((o) => !o)}
+            style={[styles.hudBtn, searchOpen && styles.hudBtnActive]}
+          >
+            <Text style={styles.hudBtnText}>{searchOpen ? 'Done' : 'Change'}</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+
+  const searchCard = (searchOpen || !activeRoute) && (
+    <View style={styles.searchCard}>
+      <PlaceSearchInput
+        label="Origin"
+        badgeText="A"
+        badgeColor="#2563EB"
+        placeholder="Starting city or address..."
+        value={origin}
+        onSelect={setOrigin}
+        bias={userLocation}
+        onUseCurrentLocation={handleUseCurrentLocation}
+        locating={locating}
+      />
+
+      <View style={styles.destRow}>
+        <View style={{ flex: 1 }}>
+          <PlaceSearchInput
+            label="Destination"
+            badgeText="B"
+            badgeColor="#7C3AED"
+            placeholder="Destination city or address..."
+            value={destination}
+            onSelect={setDestination}
+            bias={origin ?? userLocation}
+          />
+        </View>
+        <Pressable
+          onPress={handleSwap}
+          style={styles.swapBtn}
+          accessibilityLabel="Swap origin and destination"
+        >
+          <Text style={styles.swapBtnText}>⇅</Text>
+        </Pressable>
+      </View>
+
+      <Pressable
+        onPress={() => {
+          if (origin && destination) {
+            runTripCheck(origin, destination, departureOffsetHours);
+          }
+        }}
+        disabled={!origin || !destination || loadingRoute}
+        style={({ pressed }) => [
+          styles.primaryBtn,
+          (!origin || !destination || loadingRoute) && styles.primaryBtnDisabled,
+          pressed && styles.primaryBtnPressed,
+        ]}
+      >
+        {loadingRoute ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <Text style={styles.primaryBtnText}>Analyze Route Weather</Text>
+        )}
+      </Pressable>
+
+      {errorText && <Text style={styles.errorText}>{errorText}</Text>}
+    </View>
+  );
+
+  const dashboardBody = (
     <ScrollView
       style={styles.panelScroll}
       contentContainerStyle={styles.panelContent}
       keyboardShouldPersistTaps="handled"
     >
-      {/* Header */}
-      <View style={styles.headerRow}>
-        <View>
-          <Text style={styles.brandTitle}>StormRoute</Text>
-          <Text style={styles.brandSubtitle}>
-            Global Drive-Time Weather & Live Radar
-          </Text>
-        </View>
-        <Pressable onPress={toggleUnits} style={styles.unitToggle}>
-          <Text style={styles.unitToggleText}>
-            {units === 'imperial' ? '°F · mi' : '°C · km'}
-          </Text>
-        </Pressable>
-      </View>
+      {searchCard}
 
-      {/* Search Box */}
-      <View style={styles.searchCard}>
-        <PlaceSearchInput
-          label="Origin"
-          badgeText="A"
-          badgeColor="#2563EB"
-          placeholder="Starting city or address..."
-          value={origin}
-          onSelect={setOrigin}
-          bias={userLocation}
-          onUseCurrentLocation={handleUseCurrentLocation}
-          locating={locating}
-        />
-
-        <View style={styles.destRow}>
-          <View style={{ flex: 1 }}>
-            <PlaceSearchInput
-              label="Destination"
-              badgeText="B"
-              badgeColor="#7C3AED"
-              placeholder="Destination city or address..."
-              value={destination}
-              onSelect={setDestination}
-              bias={origin ?? userLocation}
-            />
-          </View>
-          <Pressable
-            onPress={handleSwap}
-            style={styles.swapBtn}
-            accessibilityLabel="Swap origin and destination"
-          >
-            <Text style={styles.swapBtnText}>⇅</Text>
-          </Pressable>
-        </View>
-
-        <Pressable
-          onPress={() => {
-            if (origin && destination) {
-              runTripCheck(origin, destination, departureOffsetHours);
-            }
-          }}
-          disabled={!origin || !destination || loadingRoute}
-          style={({ pressed }) => [
-            styles.primaryBtn,
-            (!origin || !destination || loadingRoute) && styles.primaryBtnDisabled,
-            pressed && styles.primaryBtnPressed,
-          ]}
-        >
-          {loadingRoute ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Text style={styles.primaryBtnText}>Check Route Weather</Text>
-          )}
-        </Pressable>
-
-        {errorText && <Text style={styles.errorText}>{errorText}</Text>}
-      </View>
-
-      {/* Quick Global Demo Routes */}
       {analyzedRoutes.length === 0 && !loadingRoute && (
         <View style={styles.presetsSection}>
-          <Text style={styles.presetsLabel}>TRY A SAMPLE DRIVE</Text>
+          <Text style={styles.presetsLabel}>TRY A GLOBAL SAMPLE DRIVE</Text>
           <View style={styles.presetsWrap}>
             {PRESET_TRIPS.map((preset) => (
               <Pressable
@@ -431,14 +476,12 @@ function StormRouteScreen() {
             ))}
           </View>
           <Text style={styles.emptyHint}>
-            Routes are sampled every ~20 minutes of driving time and checked against
-            global hourly forecasts, live precipitation radar, and NOAA severe weather
-            alerts in the US.
+            Samples your route every ~20 min of drive time against global hourly
+            forecasts, live RainViewer radar, and NOAA severe warnings in the US.
           </Text>
         </View>
       )}
 
-      {/* Results & Timeline */}
       {analyzedRoutes.length > 0 && (
         <HazardSummaryPanel
           analyzedRoutes={analyzedRoutes}
@@ -459,7 +502,15 @@ function StormRouteScreen() {
   );
 
   const mapArea = (
-    <View style={isWide ? styles.mapPaneWide : styles.mapPaneMobile}>
+    <View
+      style={
+        isWide
+          ? styles.mapPaneWide
+          : mapExpanded
+          ? styles.mapPaneExpanded
+          : styles.mapPaneMobile
+      }
+    >
       <RadarMap state={mapState} onSelectWaypoint={handleSelectWaypointFromMap} />
       <RadarControlsBar
         radarVisible={radarVisible}
@@ -478,6 +529,9 @@ function StormRouteScreen() {
         }}
         basemap={basemap}
         onToggleBasemap={() => setBasemap((b) => (b === 'dark' ? 'light' : 'dark'))}
+        expanded={mapExpanded}
+        onToggleExpanded={() => setMapExpanded((e) => !e)}
+        showExpandButton={!isWide}
       />
     </View>
   );
@@ -485,15 +539,16 @@ function StormRouteScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <StatusBar style="light" />
+      {hudHeader}
       {isWide ? (
         <View style={styles.wideLayout}>
-          <View style={styles.sidebar}>{plannerPanel}</View>
+          <View style={styles.sidebar}>{dashboardBody}</View>
           {mapArea}
         </View>
       ) : (
         <View style={styles.mobileLayout}>
           {mapArea}
-          <View style={styles.mobileSheet}>{plannerPanel}</View>
+          {!mapExpanded && <View style={styles.mobileDashboard}>{dashboardBody}</View>}
         </View>
       )}
     </SafeAreaView>
@@ -511,15 +566,74 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#0B1120',
+    backgroundColor: '#060A13',
+  },
+  hudHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    backgroundColor: '#060A13',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+    gap: 10,
+  },
+  hudLeft: {
+    flex: 1,
+  },
+  hudTitle: {
+    color: '#F8FAFC',
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  hudSub: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  hudRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  hudSevBadge: {
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  hudSevText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  hudBtn: {
+    backgroundColor: '#111C33',
+    borderColor: '#334155',
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  hudBtnActive: {
+    borderColor: '#38BDF8',
+    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+  },
+  hudBtnText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '800',
   },
   wideLayout: {
     flex: 1,
     flexDirection: 'row',
   },
   sidebar: {
-    width: 420,
-    backgroundColor: '#0B1120',
+    width: 440,
+    backgroundColor: '#060A13',
     borderRightWidth: 1,
     borderRightColor: '#1E293B',
   },
@@ -532,57 +646,32 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
   },
   mapPaneMobile: {
-    height: '44%',
-    minHeight: 240,
+    height: '38%',
+    minHeight: 220,
+    position: 'relative',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+  },
+  mapPaneExpanded: {
+    flex: 1,
     position: 'relative',
   },
-  mobileSheet: {
+  mobileDashboard: {
     flex: 1,
-    backgroundColor: '#0B1120',
-    borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    backgroundColor: '#060A13',
   },
   panelScroll: {
     flex: 1,
   },
   panelContent: {
-    padding: 14,
+    padding: 12,
     paddingBottom: 32,
-    gap: 14,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  brandTitle: {
-    color: '#F8FAFC',
-    fontSize: 22,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-  },
-  brandSubtitle: {
-    color: '#94A3B8',
-    fontSize: 12,
-    marginTop: 1,
-  },
-  unitToggle: {
-    backgroundColor: '#1E293B',
-    borderColor: '#334155',
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  unitToggleText: {
-    color: '#38BDF8',
-    fontSize: 12,
-    fontWeight: '800',
+    gap: 12,
   },
   searchCard: {
-    backgroundColor: '#0F172A',
+    backgroundColor: '#0E1729',
     borderRadius: 16,
-    padding: 12,
+    padding: 11,
     borderWidth: 1,
     borderColor: '#1E293B',
     gap: 8,
@@ -612,7 +701,7 @@ const styles = StyleSheet.create({
   primaryBtn: {
     backgroundColor: '#0284C7',
     borderRadius: 12,
-    height: 44,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -626,21 +715,20 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
   },
   errorText: {
     color: '#F87171',
     fontSize: 12,
     fontWeight: '600',
-    marginTop: 2,
   },
   presetsSection: {
     gap: 8,
   },
   presetsLabel: {
     color: '#94A3B8',
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     letterSpacing: 0.7,
   },
@@ -650,7 +738,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   presetChip: {
-    backgroundColor: '#1E293B',
+    backgroundColor: '#0E1729',
     borderColor: '#334155',
     borderWidth: 1,
     borderRadius: 999,
@@ -660,12 +748,12 @@ const styles = StyleSheet.create({
   presetChipText: {
     color: '#E2E8F0',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   emptyHint: {
     color: '#64748B',
     fontSize: 12,
-    lineHeight: 18,
-    marginTop: 4,
+    lineHeight: 17,
+    marginTop: 2,
   },
 });

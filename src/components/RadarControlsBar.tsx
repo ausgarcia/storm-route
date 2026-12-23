@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { RadarFrame } from '../types/weather';
-import { formatRadarTimestamp, SEVERITY_META } from '../utils/format';
+import { formatRadarTimestamp } from '../utils/format';
 
 interface RadarControlsBarProps {
   radarVisible: boolean;
@@ -13,6 +13,9 @@ interface RadarControlsBarProps {
   onStepFrame: (delta: number) => void;
   basemap: 'dark' | 'light';
   onToggleBasemap: () => void;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  showExpandButton: boolean;
 }
 
 export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
@@ -25,159 +28,160 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
   onStepFrame,
   basemap,
   onToggleBasemap,
+  expanded,
+  onToggleExpanded,
+  showExpandButton,
 }) => {
   const activeFrame = frames[frameIndex];
+  const progressPct =
+    frames.length > 1 ? Math.round((frameIndex / (frames.length - 1)) * 100) : 100;
 
   return (
-    <View style={styles.container} pointerEvents="box-none">
-      {/* Legend strip */}
-      <View style={styles.legendRow}>
-        {(['clear', 'advisory', 'warning', 'severe'] as const).map((sev) => (
-          <View key={sev} style={styles.legendItem}>
-            <View
-              style={[styles.legendDot, { backgroundColor: SEVERITY_META[sev].mapColor }]}
-            />
-            <Text style={styles.legendText}>{SEVERITY_META[sev].label}</Text>
-          </View>
-        ))}
-      </View>
-
-      {/* Radar controls */}
-      <View style={styles.controlsBar}>
-        <Pressable
-          onPress={onToggleRadar}
-          style={[styles.pillBtn, radarVisible && styles.pillBtnActive]}
-        >
-          <Text style={[styles.pillText, radarVisible && styles.pillTextActive]}>
-            {radarVisible ? 'Radar ON' : 'Radar OFF'}
+    <View style={styles.overlay} pointerEvents="box-none">
+      {/* Top-left live status pill + top-right map actions */}
+      <View style={styles.topRow} pointerEvents="box-none">
+        <Pressable onPress={onToggleRadar} style={styles.livePill}>
+          <View
+            style={[
+              styles.liveDot,
+              { backgroundColor: radarVisible ? '#38BDF8' : '#64748B' },
+            ]}
+          />
+          <Text style={styles.livePillText}>
+            {radarVisible
+              ? activeFrame?.isNowcast
+                ? 'NOWCAST RADAR'
+                : 'LIVE RADAR'
+              : 'RADAR OFF'}
           </Text>
         </Pressable>
 
-        {radarVisible && frames.length > 0 && (
-          <View style={styles.playbackGroup}>
-            <Pressable onPress={() => onStepFrame(-1)} style={styles.iconBtn}>
-              <Text style={styles.iconBtnText}>‹</Text>
-            </Pressable>
-            <Pressable onPress={onTogglePlay} style={styles.playBtn}>
-              <Text style={styles.playBtnText}>{isPlaying ? '❚❚' : '▶'}</Text>
-            </Pressable>
-            <Pressable onPress={() => onStepFrame(1)} style={styles.iconBtn}>
-              <Text style={styles.iconBtnText}>›</Text>
-            </Pressable>
-            <View style={styles.timeBadge}>
-              <Text
-                style={[
-                  styles.timeTag,
-                  activeFrame?.isNowcast && styles.timeTagNowcast,
-                ]}
-              >
-                {activeFrame?.isNowcast ? 'NOWCAST' : 'RADAR'}
+        <View style={styles.topRightGroup}>
+          <Pressable onPress={onToggleBasemap} style={styles.topActionBtn}>
+            <Text style={styles.topActionText}>
+              {basemap === 'dark' ? 'Light' : 'Dark'}
+            </Text>
+          </Pressable>
+          {showExpandButton && (
+            <Pressable onPress={onToggleExpanded} style={styles.topActionBtn}>
+              <Text style={styles.topActionText}>
+                {expanded ? 'Collapse ✕' : 'Expand ⤢'}
               </Text>
-              <Text style={styles.timeText}>
-                {activeFrame ? formatRadarTimestamp(activeFrame.time) : '--:--'}
-              </Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      {/* Bottom tactical HUD radar scrubber */}
+      {radarVisible && frames.length > 0 && (
+        <View style={styles.scrubberBar}>
+          <Pressable onPress={onTogglePlay} style={styles.playBtn}>
+            <Text style={styles.playBtnText}>{isPlaying ? '❚❚' : '▶'}</Text>
+          </Pressable>
+
+          <Pressable onPress={() => onStepFrame(-1)} style={styles.stepBtn}>
+            <Text style={styles.stepText}>‹</Text>
+          </Pressable>
+
+          <View style={styles.trackWrap}>
+            <View style={styles.trackBg}>
+              <View style={[styles.trackFill, { width: `${progressPct}%` }]} />
             </View>
           </View>
-        )}
 
-        <Pressable onPress={onToggleBasemap} style={styles.pillBtn}>
-          <Text style={styles.pillText}>{basemap === 'dark' ? 'Light Map' : 'Dark Map'}</Text>
-        </Pressable>
-      </View>
+          <Pressable onPress={() => onStepFrame(1)} style={styles.stepBtn}>
+            <Text style={styles.stepText}>›</Text>
+          </Pressable>
+
+          <View style={styles.timeBox}>
+            <Text
+              style={[
+                styles.timeTag,
+                activeFrame?.isNowcast && styles.timeTagNowcast,
+              ]}
+            >
+              {activeFrame?.isNowcast ? 'NOWCAST' : 'RADAR'}
+            </Text>
+            <Text style={styles.timeVal}>
+              {activeFrame ? formatRadarTimestamp(activeFrame.time) : '--:--'}
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  overlay: {
     position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 10,
-    gap: 6,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'space-between',
+    padding: 10,
   },
-  legendRow: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(11, 17, 32, 0.86)',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(51, 65, 85, 0.8)',
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    color: '#CBD5E1',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  controlsBar: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.92)',
-    borderRadius: 14,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#334155',
+    gap: 8,
   },
-  pillBtn: {
-    backgroundColor: '#1E293B',
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  pillBtnActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.18)',
-    borderColor: '#38BDF8',
-  },
-  pillText: {
-    color: '#CBD5E1',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  pillTextActive: {
-    color: '#38BDF8',
-  },
-  playbackGroup: {
+  livePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
+    backgroundColor: 'rgba(6, 10, 19, 0.88)',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  iconBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: '#1E293B',
-    alignItems: 'center',
-    justifyContent: 'center',
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  iconBtnText: {
+  livePillText: {
     color: '#E2E8F0',
-    fontSize: 16,
-    fontWeight: '700',
-    lineHeight: 18,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  topRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  topActionBtn: {
+    backgroundColor: 'rgba(6, 10, 19, 0.9)',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  topActionText: {
+    color: '#F8FAFC',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  scrubberBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: 'rgba(6, 10, 19, 0.92)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 8,
+    paddingVertical: 7,
   },
   playBtn: {
-    width: 30,
-    height: 26,
+    width: 28,
+    height: 28,
     borderRadius: 8,
     backgroundColor: '#0284C7',
     alignItems: 'center',
@@ -186,24 +190,53 @@ const styles = StyleSheet.create({
   playBtnText: {
     color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '900',
   },
-  timeBadge: {
-    marginLeft: 4,
-    alignItems: 'flex-start',
+  stepBtn: {
+    width: 22,
+    height: 26,
+    borderRadius: 6,
+    backgroundColor: '#1E293B',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepText: {
+    color: '#CBD5E1',
+    fontSize: 15,
+    fontWeight: '800',
+    lineHeight: 17,
+  },
+  trackWrap: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  trackBg: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: '#1E293B',
+    overflow: 'hidden',
+  },
+  trackFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#38BDF8',
+  },
+  timeBox: {
+    minWidth: 56,
+    alignItems: 'flex-end',
   },
   timeTag: {
     color: '#38BDF8',
     fontSize: 8,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
   timeTagNowcast: {
     color: '#FBBF24',
   },
-  timeText: {
+  timeVal: {
     color: '#F8FAFC',
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AnalyzedRoute, UnitSystem } from '../types/weather';
 import {
@@ -10,6 +10,7 @@ import {
   formatVisibility,
   formatWind,
   SEVERITY_META,
+  SEVERITY_ORDER,
 } from '../utils/format';
 
 interface HazardSummaryPanelProps {
@@ -23,7 +24,7 @@ interface HazardSummaryPanelProps {
   units: UnitSystem;
 }
 
-const DEPARTURE_CHIPS = [0, 1, 2, 3, 6, 12];
+const CHART_OFFSETS = [0, 1, 2, 3, 6, 9];
 
 export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
   analyzedRoutes,
@@ -35,127 +36,350 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
   onSelectWaypoint,
   units,
 }) => {
+  const [showFullTimeline, setShowFullTimeline] = useState(false);
   const active = analyzedRoutes[selectedRouteIndex];
-  if (!active) return null;
+
+  const telemetry = useMemo(() => {
+    if (!active || active.waypoints.length === 0) return null;
+    let peakPrecipMm = 0;
+    let maxGustKmh = 0;
+    let minVisM = Infinity;
+    let minTempC = Infinity;
+    let maxTempC = -Infinity;
+    let worstWp = active.waypoints[0];
+
+    for (const wp of active.waypoints) {
+      if (wp.precipitationMm > peakPrecipMm) peakPrecipMm = wp.precipitationMm;
+      const gust = Math.max(wp.windSpeedKmh, wp.windGustsKmh);
+      if (gust > maxGustKmh) maxGustKmh = gust;
+      if (wp.visibilityMeters > 0 && wp.visibilityMeters < minVisM) {
+        minVisM = wp.visibilityMeters;
+      }
+      if (wp.temperatureC < minTempC) minTempC = wp.temperatureC;
+      if (wp.temperatureC > maxTempC) maxTempC = wp.temperatureC;
+      if (SEVERITY_ORDER[wp.severity] > SEVERITY_ORDER[worstWp.severity]) {
+        worstWp = wp;
+      }
+    }
+
+    return {
+      peakPrecipMm,
+      maxGustKmh,
+      minVisM: Number.isFinite(minVisM) ? minVisM : 24000,
+      minTempC,
+      maxTempC,
+      worstWp,
+    };
+  }, [active]);
+
+  if (!active || !telemetry) return null;
 
   const meta = SEVERITY_META[active.worstSeverity];
+  const arrivalWp = active.waypoints[active.waypoints.length - 1];
+  const startWp = active.waypoints[0];
+
+  // Pick 6 departure chart options (Now, +1h, +2h, +3h, +6h, +9h relative to current departure)
+  const chartOptions = CHART_OFFSETS.map((off) =>
+    active.departureOptions.find((o) => o.offsetHours === off)
+  ).filter((o): o is NonNullable<typeof o> => Boolean(o));
+
+  const maxScore = Math.max(
+    1,
+    ...chartOptions.map((o) => o.hazardScore)
+  );
+
+  // Alternate route (if OSRM returned 2 routes)
+  const altIndex = analyzedRoutes.length > 1 ? (selectedRouteIndex === 0 ? 1 : 0) : -1;
+  const altRoute = altIndex >= 0 ? analyzedRoutes[altIndex] : null;
+  const altTimeDeltaSec = altRoute
+    ? altRoute.route.durationSeconds - active.route.durationSeconds
+    : 0;
 
   return (
     <View style={styles.container}>
-      {/* Route alternatives selector */}
-      {analyzedRoutes.length > 1 && (
-        <View style={styles.altRow}>
-          {analyzedRoutes.map((alt, idx) => {
-            const altMeta = SEVERITY_META[alt.worstSeverity];
-            const isSelected = idx === selectedRouteIndex;
-            return (
-              <Pressable
-                key={alt.route.id}
-                onPress={() => onSelectRouteIndex(idx)}
-                style={[styles.altCard, isSelected && styles.altCardSelected]}
-              >
-                <View style={styles.altHeader}>
-                  <View style={[styles.dot, { backgroundColor: altMeta.mapColor }]} />
-                  <Text style={styles.altTitle} numberOfLines={1}>
-                    Route {idx + 1}
-                  </Text>
-                  <Text style={[styles.altBadge, { color: altMeta.color }]}>
-                    {altMeta.label}
-                  </Text>
-                </View>
-                <Text style={styles.altStats}>
-                  {formatDuration(alt.route.durationSeconds)} ·{' '}
-                  {formatDistance(alt.route.distanceMeters, units)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
-
-      {/* Main Hazard Verdict Banner */}
+      {/* =======================================================
+          OPTION D: HERO DRIVE HAZARD GRADIENT TIMELINE CARD
+      ======================================================= */}
       <View
         style={[
-          styles.verdictBanner,
-          { backgroundColor: meta.bg, borderColor: meta.border },
+          styles.heroCard,
+          { borderColor: meta.border, backgroundColor: '#0E172A' },
         ]}
       >
-        <View style={styles.verdictTop}>
-          <View style={[styles.severityPill, { backgroundColor: meta.mapColor }]}>
-            <Text style={styles.severityPillText}>{meta.label.toUpperCase()}</Text>
+        <View style={styles.heroTop}>
+          <View style={[styles.heroBadge, { backgroundColor: meta.bg, borderColor: meta.border }]}>
+            <Text style={[styles.heroBadgeText, { color: meta.color }]}>
+              {active.worstSeverity === 'clear'
+                ? 'CLEAR ROUTE'
+                : `${meta.label.toUpperCase()} ON ROUTE`}
+            </Text>
           </View>
-          <Text style={styles.tripMeta}>
-            {formatDuration(active.route.durationSeconds)} ·{' '}
-            {formatDistance(active.route.distanceMeters, units)}
+          <Text style={styles.heroEta}>
+            ETA {arrivalWp ? formatClockTime(arrivalWp.etaIso) : '--:--'}
           </Text>
         </View>
-        <Text style={styles.verdictHeadline}>{active.headline}</Text>
-        <Text style={styles.verdictSub}>{active.subheadline}</Text>
+
+        <Text style={styles.heroHeadline}>{active.headline}</Text>
+
+        {/* Proportional Color-Coded Drive Gradient Bar */}
+        <View style={styles.gradientWrap}>
+          <View style={styles.gradientBar}>
+            {active.waypoints.map((wp) => (
+              <Pressable
+                key={wp.index}
+                onPress={() => onSelectWaypoint(wp.index)}
+                style={[
+                  styles.gradientSeg,
+                  { backgroundColor: SEVERITY_META[wp.severity].mapColor },
+                ]}
+              />
+            ))}
+          </View>
+          <View style={styles.gradientLabels}>
+            <Text style={styles.gradLbl}>
+              {startWp ? formatClockTime(startWp.etaIso) : 'Start'}
+            </Text>
+            {active.worstSeverity !== 'clear' && telemetry.worstWp && (
+              <Text style={[styles.gradLbl, { color: meta.color, fontWeight: '800' }]}>
+                Peak: {formatClockTime(telemetry.worstWp.etaIso)} (+
+                {formatDuration(telemetry.worstWp.elapsedSeconds)})
+              </Text>
+            )}
+            <Text style={styles.gradLbl}>
+              {arrivalWp ? formatClockTime(arrivalWp.etaIso) : 'Arrive'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={[styles.calloutBox, { backgroundColor: meta.bg }]}>
+          <Text style={[styles.calloutText, { color: '#E2E8F0' }]}>
+            {active.subheadline}
+          </Text>
+        </View>
       </View>
 
-      {/* Departure Time Shift Controls */}
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>DEPARTURE TIME</Text>
-          <Text style={styles.sectionHint}>
-            {departureOffsetHours === 0
-              ? 'Leaving now'
-              : `Leaving in +${departureOffsetHours}h (${formatClockTime(active.departureIso)})`}
+      {/* =======================================================
+          OPTION B: 4-METRIC HAZARD TELEMETRY STRIP
+      ======================================================= */}
+      <View style={styles.kpiGrid}>
+        <View style={styles.kpiCard}>
+          <Text style={styles.kpiLabel}>PEAK PRECIP</Text>
+          <Text
+            style={[
+              styles.kpiVal,
+              { color: telemetry.peakPrecipMm >= 4 ? '#F87171' : telemetry.peakPrecipMm > 0.2 ? '#FBBF24' : '#34D399' },
+            ]}
+          >
+            {telemetry.peakPrecipMm > 0.05
+              ? formatPrecipitation(telemetry.peakPrecipMm, units)
+              : 'Dry'}
+          </Text>
+          <Text style={styles.kpiSub}>max rate</Text>
+        </View>
+
+        <View style={styles.kpiCard}>
+          <Text style={styles.kpiLabel}>MAX GUST</Text>
+          <Text
+            style={[
+              styles.kpiVal,
+              { color: telemetry.maxGustKmh >= 60 ? '#FB923C' : telemetry.maxGustKmh >= 45 ? '#FBBF24' : '#38BDF8' },
+            ]}
+          >
+            {formatWind(telemetry.maxGustKmh, units)}
+          </Text>
+          <Text style={styles.kpiSub}>crosswind</Text>
+        </View>
+
+        <View style={styles.kpiCard}>
+          <Text style={styles.kpiLabel}>MIN VIS</Text>
+          <Text
+            style={[
+              styles.kpiVal,
+              { color: telemetry.minVisM < 2000 ? '#F87171' : telemetry.minVisM < 5000 ? '#FBBF24' : '#34D399' },
+            ]}
+          >
+            {formatVisibility(telemetry.minVisM, units)}
+          </Text>
+          <Text style={styles.kpiSub}>lowest</Text>
+        </View>
+
+        <View style={styles.kpiCard}>
+          <Text style={styles.kpiLabel}>TEMP</Text>
+          <Text
+            style={[
+              styles.kpiVal,
+              { color: telemetry.minTempC <= 0.5 ? '#60A5FA' : '#E2E8F0' },
+            ]}
+          >
+            {formatTemperature(telemetry.minTempC, units).replace(/[°FC]/g, '')}–
+            {formatTemperature(telemetry.maxTempC, units)}
+          </Text>
+          <Text style={styles.kpiSub}>
+            {telemetry.minTempC <= 0.5 ? 'freeze risk' : 'above 32°F'}
           </Text>
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}
-        >
-          {DEPARTURE_CHIPS.map((hr) => {
-            const isActive = departureOffsetHours === hr;
+      </View>
+
+      {/* =======================================================
+          OPTION B: INTERACTIVE DEPARTURE RISK BAR CHART BY HOUR
+      ======================================================= */}
+      <View style={styles.chartCard}>
+        <View style={styles.chartHeader}>
+          <Text style={styles.sectionTitle}>DEPARTURE RISK BY HOUR</Text>
+          <Text style={styles.chartHint}>
+            {active.bestAlternativeDeparture
+              ? `Best: +${active.bestAlternativeDeparture.offsetHours}h (${active.bestAlternativeDeparture.summary})`
+              : departureOffsetHours === 0
+              ? 'Tap a bar to shift'
+              : `Shifted +${departureOffsetHours}h`}
+          </Text>
+        </View>
+
+        <View style={styles.barsRow}>
+          {chartOptions.map((opt) => {
+            const barMeta = SEVERITY_META[opt.worstSeverity];
+            const isBest =
+              active.bestAlternativeDeparture?.offsetHours === opt.offsetHours;
+            const isCurrent = opt.offsetHours === 0;
+            const barHeight =
+              opt.hazardScore === 0
+                ? 10
+                : Math.max(16, Math.round((opt.hazardScore / maxScore) * 44));
+
             return (
               <Pressable
-                key={hr}
-                onPress={() => onChangeDepartureOffset(hr)}
-                style={[styles.depChip, isActive && styles.depChipActive]}
+                key={opt.offsetHours}
+                onPress={() =>
+                  onChangeDepartureOffset(departureOffsetHours + opt.offsetHours)
+                }
+                style={styles.barCol}
               >
-                <Text style={[styles.depChipText, isActive && styles.depChipTextActive]}>
-                  {hr === 0 ? 'Now' : `+${hr}h`}
+                <View style={styles.barTrack}>
+                  <View
+                    style={[
+                      styles.barFill,
+                      {
+                        height: barHeight,
+                        backgroundColor: barMeta.mapColor,
+                        opacity: isCurrent ? 1 : 0.85,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.barLabel,
+                    isCurrent && styles.barLabelActive,
+                    isBest && styles.barLabelBest,
+                  ]}
+                >
+                  {opt.offsetHours === 0
+                    ? departureOffsetHours === 0
+                      ? 'Now'
+                      : `+${departureOffsetHours}h`
+                    : `+${departureOffsetHours + opt.offsetHours}h`}
+                  {isBest ? ' ★' : ''}
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
 
-        {active.bestAlternativeDeparture && (
+        {departureOffsetHours > 0 && (
           <Pressable
-            onPress={() =>
-              onChangeDepartureOffset(
-                departureOffsetHours + active.bestAlternativeDeparture!.offsetHours
-              )
-            }
-            style={styles.advisorCard}
+            onPress={() => onChangeDepartureOffset(0)}
+            style={styles.resetDepBtn}
           >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.advisorTitle}>Safer departure window available</Text>
-              <Text style={styles.advisorText}>
-                Leaving +{active.bestAlternativeDeparture.offsetHours}h later (
-                {formatClockTime(active.bestAlternativeDeparture.departureIso)}) improves
-                conditions to {active.bestAlternativeDeparture.summary.toLowerCase()}.
-              </Text>
-            </View>
-            <View style={styles.advisorBtn}>
-              <Text style={styles.advisorBtnText}>Shift</Text>
-            </View>
+            <Text style={styles.resetDepText}>Reset to Leave Now</Text>
           </Pressable>
         )}
       </View>
 
-      {/* Official NOAA/NWS Alerts (US) */}
+      {/* =======================================================
+          OPTION D: SMART AVOIDANCE CARDS (SHIFT vs ALT ROUTE)
+      ======================================================= */}
+      {(active.bestAlternativeDeparture || altRoute) && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>SMART WAYS TO AVOID WEATHER</Text>
+          <View style={styles.avoidGrid}>
+            {active.bestAlternativeDeparture && (
+              <Pressable
+                onPress={() =>
+                  onChangeDepartureOffset(
+                    departureOffsetHours + active.bestAlternativeDeparture!.offsetHours
+                  )
+                }
+                style={[styles.avoidCard, styles.avoidCardGood]}
+              >
+                <Text style={[styles.avoidTag, { color: '#34D399' }]}>RECOMMENDED</Text>
+                <Text style={styles.avoidTitle}>
+                  Leave +{active.bestAlternativeDeparture.offsetHours}h Later
+                </Text>
+                <Text style={styles.avoidDesc}>
+                  Depart {formatClockTime(active.bestAlternativeDeparture.departureIso)} ·{' '}
+                  {active.bestAlternativeDeparture.summary}
+                </Text>
+                <View style={styles.avoidPillGood}>
+                  <Text style={styles.avoidPillGoodText}>Shift Departure</Text>
+                </View>
+              </Pressable>
+            )}
+
+            {altRoute && (
+              <Pressable
+                onPress={() => onSelectRouteIndex(altIndex)}
+                style={styles.avoidCard}
+              >
+                <Text
+                  style={[
+                    styles.avoidTag,
+                    { color: SEVERITY_META[altRoute.worstSeverity].color },
+                  ]}
+                >
+                  ALT ROUTE {altIndex + 1}
+                </Text>
+                <Text style={styles.avoidTitle} numberOfLines={1}>
+                  {altRoute.route.summary || `Route ${altIndex + 1}`}
+                </Text>
+                <Text style={styles.avoidDesc}>
+                  {altTimeDeltaSec >= 0 ? '+' : '-'}
+                  {formatDuration(Math.abs(altTimeDeltaSec))} ·{' '}
+                  {formatDistance(altRoute.route.distanceMeters, units)}
+                </Text>
+                <View
+                  style={[
+                    styles.avoidPillAlt,
+                    {
+                      backgroundColor: SEVERITY_META[altRoute.worstSeverity].bg,
+                      borderColor: SEVERITY_META[altRoute.worstSeverity].border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.avoidPillAltText,
+                      { color: SEVERITY_META[altRoute.worstSeverity].color },
+                    ]}
+                  >
+                    {SEVERITY_META[altRoute.worstSeverity].label} · Switch
+                  </Text>
+                </View>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* =======================================================
+          ACTIVE OFFICIAL NOAA/NWS ALERTS STRIP
+      ======================================================= */}
       {active.alerts.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            ACTIVE OFFICIAL ALERTS ({active.alerts.length})
+            OFFICIAL SEVERE ALERTS ({active.alerts.length})
           </Text>
-          {active.alerts.slice(0, 4).map((alert) => (
-            <View key={alert.id} style={styles.alertCard}>
+          {active.alerts.slice(0, 3).map((alert) => (
+            <View key={alert.id} style={styles.alertStrip}>
               <Text style={styles.alertEvent}>⚠ {alert.event}</Text>
               <Text style={styles.alertHeadline} numberOfLines={2}>
                 {alert.headline}
@@ -165,235 +389,354 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
         </View>
       )}
 
-      {/* Chronological Drive Timeline */}
+      {/* =======================================================
+          OPTION B: HORIZONTAL UPCOMING ROUTE SEGMENTS STRIP
+      ======================================================= */}
       <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>DRIVE WEATHER TIMELINE</Text>
-          <Text style={styles.sectionHint}>Tap a leg to zoom map</Text>
+        <View style={styles.chartHeader}>
+          <Text style={styles.sectionTitle}>ROUTE SEGMENTS</Text>
+          <Pressable onPress={() => setShowFullTimeline((v) => !v)}>
+            <Text style={styles.toggleTimelineText}>
+              {showFullTimeline
+                ? 'Hide full list ▲'
+                : `Full timeline (${active.waypoints.length}) ▼`}
+            </Text>
+          </Pressable>
         </View>
-        {active.waypoints.map((wp) => {
-          const wpMeta = SEVERITY_META[wp.severity];
-          const isSelected = selectedWaypointIndex === wp.index;
-          return (
-            <Pressable
-              key={wp.index}
-              onPress={() => onSelectWaypoint(wp.index)}
-              style={[styles.timelineRow, isSelected && styles.timelineRowSelected]}
-            >
-              <View style={styles.timelineLeft}>
-                <Text style={styles.timelineClock}>{formatClockTime(wp.etaIso)}</Text>
-                <Text style={styles.timelineOffset}>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.segStrip}
+        >
+          {active.waypoints.map((wp) => {
+            const wpMeta = SEVERITY_META[wp.severity];
+            const isSelected = selectedWaypointIndex === wp.index;
+            return (
+              <Pressable
+                key={wp.index}
+                onPress={() => onSelectWaypoint(wp.index)}
+                style={[
+                  styles.miniCard,
+                  { borderTopColor: wpMeta.mapColor },
+                  isSelected && styles.miniCardSelected,
+                ]}
+              >
+                <Text style={[styles.mcEta, { color: wpMeta.color }]}>
+                  {formatClockTime(wp.etaIso)}
+                </Text>
+                <Text style={styles.mcDist}>
                   {wp.index === 0
                     ? 'Start'
                     : wp.index === active.waypoints.length - 1
                     ? 'Arrive'
-                    : `+${formatDuration(wp.elapsedSeconds)}`}
+                    : formatDistance(wp.distanceMeters, units)}
                 </Text>
-                <Text style={styles.timelineDist}>
-                  {formatDistance(wp.distanceMeters, units)}
+                <Text style={styles.mcIcon}>{wp.conditionIcon}</Text>
+                <Text style={styles.mcTemp}>
+                  {formatTemperature(wp.temperatureC, units)}
                 </Text>
-              </View>
+                <Text style={styles.mcCond} numberOfLines={1}>
+                  {wp.conditionLabel}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
-              <View style={[styles.timelineBar, { backgroundColor: wpMeta.mapColor }]} />
-
-              <View style={styles.timelineBody}>
-                <View style={styles.timelineTitleRow}>
-                  <Text style={styles.timelineCond}>
-                    {wp.conditionIcon} {wp.conditionLabel}
+      {/* Expandable detailed vertical timeline */}
+      {showFullTimeline && (
+        <View style={styles.section}>
+          {active.waypoints.map((wp) => {
+            const wpMeta = SEVERITY_META[wp.severity];
+            const isSelected = selectedWaypointIndex === wp.index;
+            return (
+              <Pressable
+                key={wp.index}
+                onPress={() => onSelectWaypoint(wp.index)}
+                style={[styles.timelineRow, isSelected && styles.timelineRowSelected]}
+              >
+                <View style={styles.timelineLeft}>
+                  <Text style={styles.timelineClock}>{formatClockTime(wp.etaIso)}</Text>
+                  <Text style={styles.timelineOffset}>
+                    {wp.index === 0
+                      ? 'Start'
+                      : wp.index === active.waypoints.length - 1
+                      ? 'Arrive'
+                      : `+${formatDuration(wp.elapsedSeconds)}`}
                   </Text>
-                  <Text style={styles.timelineTemp}>
-                    {formatTemperature(wp.temperatureC, units)}
+                  <Text style={styles.timelineDist}>
+                    {formatDistance(wp.distanceMeters, units)}
                   </Text>
                 </View>
 
-                <Text style={styles.timelineMetrics}>
-                  Wind {formatWind(wp.windSpeedKmh, units)}
-                  {wp.windGustsKmh > wp.windSpeedKmh + 8
-                    ? ` (gusts ${formatWind(wp.windGustsKmh, units)})`
-                    : ''}
-                  {wp.precipitationMm > 0.05
-                    ? ` · Precip ${formatPrecipitation(wp.precipitationMm, units)}`
-                    : ''}
-                  {wp.visibilityMeters < 8000
-                    ? ` · Vis ${formatVisibility(wp.visibilityMeters, units)}`
-                    : ''}
-                </Text>
+                <View style={[styles.timelineBar, { backgroundColor: wpMeta.mapColor }]} />
 
-                {wp.hazardReasons.length > 0 && (
-                  <Text style={[styles.timelineReason, { color: wpMeta.color }]}>
-                    {wp.hazardReasons.join(' · ')}
+                <View style={styles.timelineBody}>
+                  <View style={styles.timelineTitleRow}>
+                    <Text style={styles.timelineCond}>
+                      {wp.conditionIcon} {wp.conditionLabel}
+                    </Text>
+                    <Text style={styles.timelineTemp}>
+                      {formatTemperature(wp.temperatureC, units)}
+                    </Text>
+                  </View>
+                  <Text style={styles.timelineMetrics}>
+                    Wind {formatWind(wp.windSpeedKmh, units)}
+                    {wp.windGustsKmh > wp.windSpeedKmh + 8
+                      ? ` (gusts ${formatWind(wp.windGustsKmh, units)})`
+                      : ''}
+                    {wp.precipitationMm > 0.05
+                      ? ` · ${formatPrecipitation(wp.precipitationMm, units)}`
+                      : ''}
                   </Text>
-                )}
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
+                  {wp.hazardReasons.length > 0 && (
+                    <Text style={[styles.timelineReason, { color: wpMeta.color }]}>
+                      {wp.hazardReasons.join(' · ')}
+                    </Text>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
-    gap: 12,
+    gap: 11,
   },
-  altRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  altCard: {
-    flex: 1,
-    backgroundColor: '#1E293B',
-    borderRadius: 12,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  altCardSelected: {
-    borderColor: '#38BDF8',
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
-  },
-  altHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  altTitle: {
-    color: '#F8FAFC',
-    fontSize: 12,
-    fontWeight: '700',
-    flex: 1,
-  },
-  altBadge: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  altStats: {
-    color: '#94A3B8',
-    fontSize: 11,
-    marginTop: 4,
-  },
-  verdictBanner: {
-    borderRadius: 14,
+  heroCard: {
+    borderRadius: 18,
     padding: 13,
     borderWidth: 1,
-    gap: 5,
+    gap: 9,
   },
-  verdictTop: {
+  heroTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  severityPill: {
-    borderRadius: 6,
-    paddingHorizontal: 8,
+  heroBadge: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 9,
     paddingVertical: 3,
   },
-  severityPillText: {
-    color: '#FFFFFF',
+  heroBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '900',
     letterSpacing: 0.6,
   },
-  tripMeta: {
+  heroEta: {
     color: '#CBD5E1',
     fontSize: 12,
+    fontWeight: '800',
+  },
+  heroHeadline: {
+    color: '#F8FAFC',
+    fontSize: 16,
+    fontWeight: '900',
+    lineHeight: 21,
+  },
+  gradientWrap: {
+    gap: 5,
+  },
+  gradientBar: {
+    height: 14,
+    borderRadius: 999,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  gradientSeg: {
+    flex: 1,
+  },
+  gradientLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  gradLbl: {
+    color: '#94A3B8',
+    fontSize: 10,
     fontWeight: '700',
   },
-  verdictHeadline: {
-    color: '#F8FAFC',
-    fontSize: 15,
+  calloutBox: {
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  calloutText: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  kpiGrid: {
+    flexDirection: 'row',
+    gap: 7,
+  },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: '#0E1729',
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+  },
+  kpiLabel: {
+    color: '#64748B',
+    fontSize: 8.5,
     fontWeight: '800',
-    marginTop: 2,
+    letterSpacing: 0.5,
   },
-  verdictSub: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    lineHeight: 17,
+  kpiVal: {
+    fontSize: 13,
+    fontWeight: '900',
+    marginTop: 3,
   },
-  section: {
+  kpiSub: {
+    color: '#94A3B8',
+    fontSize: 9,
+    marginTop: 1,
+  },
+  chartCard: {
+    backgroundColor: '#0E1729',
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    borderRadius: 14,
+    padding: 11,
     gap: 8,
   },
-  sectionHeader: {
+  chartHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   sectionTitle: {
     color: '#94A3B8',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.7,
   },
-  sectionHint: {
-    color: '#64748B',
+  chartHint: {
+    color: '#34D399',
     fontSize: 11,
+    fontWeight: '800',
   },
-  chipRow: {
+  barsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     gap: 6,
+    height: 64,
   },
-  depChip: {
-    backgroundColor: '#1E293B',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderWidth: 1,
-    borderColor: '#334155',
+  barCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
   },
-  depChipActive: {
-    backgroundColor: '#0284C7',
-    borderColor: '#38BDF8',
+  barTrack: {
+    width: '100%',
+    height: 46,
+    justifyContent: 'flex-end',
   },
-  depChipText: {
-    color: '#CBD5E1',
-    fontSize: 12,
+  barFill: {
+    width: '100%',
+    borderRadius: 6,
+  },
+  barLabel: {
+    color: '#94A3B8',
+    fontSize: 10,
     fontWeight: '700',
   },
-  depChipTextActive: {
-    color: '#FFFFFF',
+  barLabelActive: {
+    color: '#F8FAFC',
+    fontWeight: '900',
   },
-  advisorCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.4)',
-    borderRadius: 12,
-    padding: 10,
-  },
-  advisorTitle: {
+  barLabelBest: {
     color: '#34D399',
-    fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '900',
   },
-  advisorText: {
-    color: '#E2E8F0',
+  resetDepBtn: {
+    alignSelf: 'flex-end',
+    paddingVertical: 2,
+  },
+  resetDepText: {
+    color: '#38BDF8',
     fontSize: 11,
-    marginTop: 2,
+    fontWeight: '700',
+  },
+  section: {
+    gap: 7,
+  },
+  avoidGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  avoidCard: {
+    flex: 1,
+    backgroundColor: '#0E1729',
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    borderRadius: 14,
+    padding: 11,
+    gap: 4,
+  },
+  avoidCardGood: {
+    borderColor: 'rgba(52, 211, 153, 0.48)',
+    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+  },
+  avoidTag: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  avoidTitle: {
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  avoidDesc: {
+    color: '#94A3B8',
+    fontSize: 11,
     lineHeight: 15,
   },
-  advisorBtn: {
+  avoidPillGood: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
     backgroundColor: '#10B981',
     borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
   },
-  advisorBtnText: {
+  avoidPillGoodText: {
     color: '#022C22',
-    fontSize: 12,
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  avoidPillAlt: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  avoidPillAltText: {
+    fontSize: 11,
     fontWeight: '800',
   },
-  alertCard: {
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+  alertStrip: {
+    backgroundColor: 'rgba(239, 68, 68, 0.13)',
     borderColor: 'rgba(248, 113, 113, 0.45)',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 10,
   },
   alertEvent: {
@@ -407,10 +750,56 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 15,
   },
+  toggleTimelineText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  segStrip: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  miniCard: {
+    width: 106,
+    backgroundColor: '#0E1729',
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    borderTopWidth: 3,
+    borderRadius: 12,
+    padding: 9,
+    gap: 2,
+  },
+  miniCardSelected: {
+    borderColor: '#38BDF8',
+    backgroundColor: '#162440',
+  },
+  mcEta: {
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  mcDist: {
+    color: '#64748B',
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  mcIcon: {
+    fontSize: 20,
+    marginVertical: 3,
+  },
+  mcTemp: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  mcCond: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '600',
+  },
   timelineRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    backgroundColor: '#111C31',
+    backgroundColor: '#0E1729',
     borderRadius: 12,
     padding: 10,
     borderWidth: 1,
@@ -419,10 +808,10 @@ const styles = StyleSheet.create({
   },
   timelineRowSelected: {
     borderColor: '#38BDF8',
-    backgroundColor: '#172540',
+    backgroundColor: '#162440',
   },
   timelineLeft: {
-    width: 60,
+    width: 58,
     justifyContent: 'center',
   },
   timelineClock: {
