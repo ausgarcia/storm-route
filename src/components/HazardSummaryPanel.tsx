@@ -121,6 +121,24 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
 
         <Text style={styles.heroHeadline}>{active.headline}</Text>
 
+        {/* Prominent Selected Departure Banner */}
+        <View style={styles.departureBanner}>
+          <View style={styles.departureBannerLeft}>
+            <Text style={styles.departureBannerKicker}>SELECTED DEPARTURE</Text>
+            <Text style={styles.departureBannerTime}>
+              {departureOffsetHours === 0
+                ? `Now · ${startWp ? formatClockTime(startWp.etaIso) : ''}`
+                : `+${departureOffsetHours}h · ${startWp ? formatClockTime(startWp.etaIso) : ''}`}
+            </Text>
+          </View>
+          <View style={styles.departureBannerRight}>
+            <Text style={styles.departureBannerKicker}>ARRIVAL</Text>
+            <Text style={styles.departureBannerEta}>
+              {arrivalWp ? formatClockTime(arrivalWp.etaIso) : '--:--'}
+            </Text>
+          </View>
+        </View>
+
         {/* Proportional Color-Coded Drive Gradient Bar */}
         <View style={styles.gradientWrap}>
           <View style={styles.gradientBar}>
@@ -261,25 +279,28 @@ export const HazardSummaryPanel: React.FC<HazardSummaryPanelProps> = ({
                       {
                         height: barHeight,
                         backgroundColor: barMeta.mapColor,
-                        opacity: isCurrent ? 1 : 0.85,
+                        opacity: isCurrent ? 1 : 0.72,
                       },
+                      isCurrent && styles.barFillActive,
                     ]}
                   />
                 </View>
-                <Text
-                  style={[
-                    styles.barLabel,
-                    isCurrent && styles.barLabelActive,
-                    isBest && styles.barLabelBest,
-                  ]}
-                >
-                  {opt.offsetHours === 0
-                    ? departureOffsetHours === 0
-                      ? 'Now'
-                      : `+${departureOffsetHours}h`
-                    : `+${departureOffsetHours + opt.offsetHours}h`}
-                  {isBest ? ' ★' : ''}
-                </Text>
+                <View style={isCurrent ? styles.barLabelPillActive : undefined}>
+                  <Text
+                    style={[
+                      styles.barLabel,
+                      isCurrent && styles.barLabelActive,
+                      isBest && !isCurrent && styles.barLabelBest,
+                    ]}
+                  >
+                    {opt.offsetHours === 0
+                      ? departureOffsetHours === 0
+                        ? 'Now'
+                        : `+${departureOffsetHours}h`
+                      : `+${departureOffsetHours + opt.offsetHours}h`}
+                    {isBest ? ' ★' : ''}
+                  </Text>
+                </View>
               </Pressable>
             );
           })}
@@ -543,6 +564,40 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     lineHeight: 21,
   },
+  departureBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  departureBannerLeft: {
+    gap: 1,
+  },
+  departureBannerRight: {
+    alignItems: 'flex-end',
+    gap: 1,
+  },
+  departureBannerKicker: {
+    color: '#7DD3FC',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  departureBannerTime: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  departureBannerEta: {
+    color: '#E2E8F0',
+    fontSize: 15,
+    fontWeight: '800',
+  },
   gradientWrap: {
     gap: 5,
   },
@@ -650,13 +705,24 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 6,
   },
+  barFillActive: {
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  barLabelPillActive: {
+    backgroundColor: '#38BDF8',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
   barLabel: {
     color: '#94A3B8',
     fontSize: 10,
     fontWeight: '700',
   },
   barLabelActive: {
-    color: '#F8FAFC',
+    color: '#060A13',
+    fontSize: 11,
     fontWeight: '900',
   },
   barLabelBest: {

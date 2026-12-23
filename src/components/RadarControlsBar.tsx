@@ -170,8 +170,8 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
               <Text style={styles.scaleTitle}>
                 {hasForecastField
                   ? departureOffsetHours === 0
-                    ? `FORECAST FIELD · NOW`
-                    : `FORECAST FIELD · +${departureOffsetHours}H`
+                    ? `DEPART NOW`
+                    : `DEPART +${departureOffsetHours}H`
                   : 'LOAD A ROUTE FOR FORECAST FIELD'}
               </Text>
               {forecastTimeLabel ? (
@@ -369,14 +369,14 @@ const styles = StyleSheet.create({
   },
   scaleTitle: {
     color: '#FB923C',
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   scaleWindow: {
-    color: '#CBD5E1',
-    fontSize: 10,
-    fontWeight: '700',
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '800',
   },
   scaleBar: {
     flexDirection: 'row',
