@@ -1,3 +1,5 @@
+import { ForecastFieldOverlay, MapLayerMode } from '../types/weather';
+
 export interface MapSegmentPayload {
   coords: [number, number][];
   color: string;
@@ -21,7 +23,8 @@ export interface MapStatePayload {
   segments: MapSegmentPayload[];
   waypoints: MapWaypointPayload[];
   radarTileUrl: string | null;
-  radarVisible: boolean;
+  layerMode: MapLayerMode;
+  forecastField: ForecastFieldOverlay | null;
   radarOpacity: number;
   basemap: 'dark' | 'light';
   selectedWaypointIndex: number | null;
@@ -127,11 +130,96 @@ export function buildRadarMapHtml(): string {
 
       var radarLayer = null;
       var currentRadarUrl = null;
+      var forecastLayer = null;
+      var lastForecastKey = '';
       var routeGroup = L.layerGroup().addTo(map);
       var markerGroup = L.layerGroup().addTo(map);
       var markerMap = {};
       var lastFitKey = '';
       var lastFocusKey = '';
+
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function smoothstep(t) { return t * t * (3 - 2 * t); }
+
+      function sampleColor(v) {
+        if (v <= 0.06) return [0, 0, 0, 0];
+        var stops = [
+          [0.06, 16, 185, 129, 0],
+          [0.20, 34, 197, 94, 130],
+          [0.38, 234, 179, 8, 175],
+          [0.60, 249, 115, 22, 205],
+          [0.82, 239, 68, 68, 225],
+          [1.00, 232, 121, 249, 235]
+        ];
+        for (var i = 0; i < stops.length - 1; i++) {
+          var s0 = stops[i], s1 = stops[i + 1];
+          if (v >= s0[0] && v <= s1[0]) {
+            var t = (v - s0[0]) / (s1[0] - s0[0]);
+            return [
+              Math.round(lerp(s0[1], s1[1], t)),
+              Math.round(lerp(s0[2], s1[2], t)),
+              Math.round(lerp(s0[3], s1[3], t)),
+              Math.round(lerp(s0[4], s1[4], t))
+            ];
+          }
+        }
+        return [232, 121, 249, 235];
+      }
+
+      function renderForecastCanvasUrl(field) {
+        var W = 128, H = 128;
+        var canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        var ctx = canvas.getContext('2d');
+        var img = ctx.createImageData(W, H);
+        var data = img.data;
+        var rows = field.rows;
+        var cols = field.cols;
+        var vals = field.values;
+
+        for (var y = 0; y < H; y++) {
+          // Canvas y=0 is north (row = rows-1), y=H-1 is south (row = 0)
+          var vNorm = 1 - y / (H - 1);
+          var rFloat = vNorm * (rows - 1);
+          var r0 = Math.floor(rFloat);
+          var r1 = Math.min(rows - 1, r0 + 1);
+          var tr = smoothstep(rFloat - r0);
+
+          // Soft edge feather so the field blends seamlessly into the map
+          var fadeY = Math.min(1, Math.min(vNorm, 1 - vNorm) / 0.14);
+          fadeY = smoothstep(Math.max(0, fadeY));
+
+          for (var x = 0; x < W; x++) {
+            var uNorm = x / (W - 1);
+            var cFloat = uNorm * (cols - 1);
+            var c0 = Math.floor(cFloat);
+            var c1 = Math.min(cols - 1, c0 + 1);
+            var tc = smoothstep(cFloat - c0);
+
+            var fadeX = Math.min(1, Math.min(uNorm, 1 - uNorm) / 0.14);
+            fadeX = smoothstep(Math.max(0, fadeX));
+
+            var v00 = vals[r0 * cols + c0] || 0;
+            var v10 = vals[r0 * cols + c1] || 0;
+            var v01 = vals[r1 * cols + c0] || 0;
+            var v11 = vals[r1 * cols + c1] || 0;
+
+            var top = lerp(v00, v10, tc);
+            var bot = lerp(v01, v11, tc);
+            var val = lerp(top, bot, tr);
+
+            var rgba = sampleColor(val);
+            var p = (y * W + x) * 4;
+            data[p] = rgba[0];
+            data[p + 1] = rgba[1];
+            data[p + 2] = rgba[2];
+            data[p + 3] = Math.round(rgba[3] * fadeX * fadeY);
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        return canvas.toDataURL('image/png');
+      }
 
       function postBack(payload) {
         var msg = JSON.stringify(payload);
@@ -157,8 +245,10 @@ export function buildRadarMapHtml(): string {
           currentBasemap = state.basemap;
         }
 
-        // Radar overlay
-        if (state.radarVisible && state.radarTileUrl) {
+        var layerMode = state.layerMode || 'radar';
+
+        // Live RainViewer Radar overlay
+        if (layerMode === 'radar' && state.radarTileUrl) {
           if (currentRadarUrl !== state.radarTileUrl || !radarLayer) {
             var nextLayer = L.tileLayer(state.radarTileUrl, {
               opacity: state.radarOpacity != null ? state.radarOpacity : 0.68,
@@ -183,6 +273,28 @@ export function buildRadarMapHtml(): string {
           map.removeLayer(radarLayer);
           radarLayer = null;
           currentRadarUrl = null;
+        }
+
+        // Forecast Gradient Field overlay (time-synced to chosen departure time)
+        if (layerMode === 'gradient' && state.forecastField && state.forecastField.values && state.forecastField.values.length > 0) {
+          var field = state.forecastField;
+          var fKey = JSON.stringify(field.bounds) + '|' + field.values.join(',');
+          if (fKey !== lastForecastKey || !forecastLayer) {
+            lastForecastKey = fKey;
+            var dataUrl = renderForecastCanvasUrl(field);
+            if (forecastLayer) {
+              map.removeLayer(forecastLayer);
+            }
+            forecastLayer = L.imageOverlay(dataUrl, field.bounds, {
+              opacity: 0.82,
+              interactive: false,
+              zIndex: 380
+            }).addTo(map);
+          }
+        } else if (forecastLayer) {
+          map.removeLayer(forecastLayer);
+          forecastLayer = null;
+          lastForecastKey = '';
         }
 
         // Route segments

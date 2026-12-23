@@ -188,5 +188,6 @@ export function buildAnalyzedRoute(
     subheadline,
     departureOptions,
     bestAlternativeDeparture,
+    forecastField: null,
   };
 }

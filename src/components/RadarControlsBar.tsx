@@ -1,11 +1,15 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { RadarFrame } from '../types/weather';
+import { MapLayerMode, RadarFrame } from '../types/weather';
 import { formatRadarTimestamp } from '../utils/format';
 
 interface RadarControlsBarProps {
-  radarVisible: boolean;
-  onToggleRadar: () => void;
+  layerMode: MapLayerMode;
+  onChangeLayerMode: (mode: MapLayerMode) => void;
+  hasForecastField: boolean;
+  forecastTimeLabel: string | null;
+  departureOffsetHours: number;
+  onStepDepartureHours: (delta: number) => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
   frames: RadarFrame[];
@@ -19,8 +23,12 @@ interface RadarControlsBarProps {
 }
 
 export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
-  radarVisible,
-  onToggleRadar,
+  layerMode,
+  onChangeLayerMode,
+  hasForecastField,
+  forecastTimeLabel,
+  departureOffsetHours,
+  onStepDepartureHours,
   isPlaying,
   onTogglePlay,
   frames,
@@ -38,23 +46,58 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
 
   return (
     <View style={styles.overlay} pointerEvents="box-none">
-      {/* Top-left live status pill + top-right map actions */}
+      {/* Top-left 3-way layer segmented pill + top-right map actions */}
       <View style={styles.topRow} pointerEvents="box-none">
-        <Pressable onPress={onToggleRadar} style={styles.livePill}>
-          <View
+        <View style={styles.layerToggle}>
+          <Pressable
+            onPress={() => onChangeLayerMode('radar')}
             style={[
-              styles.liveDot,
-              { backgroundColor: radarVisible ? '#38BDF8' : '#64748B' },
+              styles.layerOption,
+              layerMode === 'radar' && styles.layerOptionActive,
             ]}
-          />
-          <Text style={styles.livePillText}>
-            {radarVisible
-              ? activeFrame?.isNowcast
-                ? 'NOWCAST RADAR'
-                : 'LIVE RADAR'
-              : 'RADAR OFF'}
-          </Text>
-        </Pressable>
+          >
+            <Text
+              style={[
+                styles.layerOptionText,
+                layerMode === 'radar' && styles.layerOptionTextActive,
+              ]}
+            >
+              Radar
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onChangeLayerMode('gradient')}
+            style={[
+              styles.layerOption,
+              layerMode === 'gradient' && styles.layerOptionGradientActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.layerOptionText,
+                layerMode === 'gradient' && styles.layerOptionGradientText,
+              ]}
+            >
+              Forecast Field
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onChangeLayerMode('off')}
+            style={[
+              styles.layerOption,
+              layerMode === 'off' && styles.layerOptionActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.layerOptionText,
+                layerMode === 'off' && styles.layerOptionTextActive,
+              ]}
+            >
+              Off
+            </Text>
+          </Pressable>
+        </View>
 
         <View style={styles.topRightGroup}>
           <Pressable onPress={onToggleBasemap} style={styles.topActionBtn}>
@@ -72,8 +115,8 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
         </View>
       </View>
 
-      {/* Bottom tactical HUD radar scrubber */}
-      {radarVisible && frames.length > 0 && (
+      {/* Bottom HUD: Live Radar Scrubber OR Forecast Field Departure Scrubber */}
+      {layerMode === 'radar' && frames.length > 0 && (
         <View style={styles.scrubberBar}>
           <Pressable onPress={onTogglePlay} style={styles.playBtn}>
             <Text style={styles.playBtnText}>{isPlaying ? '❚❚' : '▶'}</Text>
@@ -108,6 +151,55 @@ export const RadarControlsBar: React.FC<RadarControlsBarProps> = ({
           </View>
         </View>
       )}
+
+      {layerMode === 'gradient' && (
+        <View style={styles.scrubberBar}>
+          <Pressable
+            onPress={() => onStepDepartureHours(-1)}
+            disabled={departureOffsetHours <= 0}
+            style={[
+              styles.depStepBtn,
+              departureOffsetHours <= 0 && styles.depStepBtnDisabled,
+            ]}
+          >
+            <Text style={styles.depStepText}>-1h</Text>
+          </Pressable>
+
+          <View style={styles.gradientHudCenter}>
+            <View style={styles.scaleRow}>
+              <Text style={styles.scaleTitle}>
+                {hasForecastField
+                  ? departureOffsetHours === 0
+                    ? `FORECAST FIELD · NOW`
+                    : `FORECAST FIELD · +${departureOffsetHours}H`
+                  : 'LOAD A ROUTE FOR FORECAST FIELD'}
+              </Text>
+              {forecastTimeLabel ? (
+                <Text style={styles.scaleWindow}>{forecastTimeLabel}</Text>
+              ) : null}
+            </View>
+            <View style={styles.scaleBar}>
+              <View style={[styles.scaleSeg, { backgroundColor: '#22C55E' }]} />
+              <View style={[styles.scaleSeg, { backgroundColor: '#EAB308' }]} />
+              <View style={[styles.scaleSeg, { backgroundColor: '#F97316' }]} />
+              <View style={[styles.scaleSeg, { backgroundColor: '#EF4444' }]} />
+              <View style={[styles.scaleSeg, { backgroundColor: '#E879F9' }]} />
+            </View>
+          </View>
+
+          <Pressable
+            onPress={() => onStepDepartureHours(1)}
+            disabled={!hasForecastField || departureOffsetHours >= 48}
+            style={[
+              styles.depStepBtn,
+              (!hasForecastField || departureOffsetHours >= 48) &&
+                styles.depStepBtnDisabled,
+            ]}
+          >
+            <Text style={styles.depStepText}>+1h</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 };
@@ -128,27 +220,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  livePill: {
+  layerToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(6, 10, 19, 0.88)',
+    backgroundColor: 'rgba(6, 10, 19, 0.92)',
     borderWidth: 1,
     borderColor: '#334155',
-    borderRadius: 999,
-    paddingHorizontal: 10,
+    borderRadius: 10,
+    padding: 2,
+    gap: 2,
+  },
+  layerOption: {
+    paddingHorizontal: 8,
     paddingVertical: 5,
+    borderRadius: 8,
   },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  layerOptionActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.22)',
   },
-  livePillText: {
-    color: '#E2E8F0',
-    fontSize: 10,
+  layerOptionGradientActive: {
+    backgroundColor: 'rgba(249, 115, 22, 0.24)',
+  },
+  layerOptionText: {
+    color: '#94A3B8',
+    fontSize: 10.5,
     fontWeight: '800',
-    letterSpacing: 0.6,
+  },
+  layerOptionTextActive: {
+    color: '#38BDF8',
+  },
+  layerOptionGradientText: {
+    color: '#FB923C',
   },
   topRightGroup: {
     flexDirection: 'row',
@@ -238,5 +340,51 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 11,
     fontWeight: '800',
+  },
+  depStepBtn: {
+    backgroundColor: '#1E293B',
+    borderColor: '#334155',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  depStepBtnDisabled: {
+    opacity: 0.4,
+  },
+  depStepText: {
+    color: '#F8FAFC',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  gradientHudCenter: {
+    flex: 1,
+    gap: 5,
+  },
+  scaleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  scaleTitle: {
+    color: '#FB923C',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  scaleWindow: {
+    color: '#CBD5E1',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  scaleBar: {
+    flexDirection: 'row',
+    height: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  scaleSeg: {
+    flex: 1,
   },
 });

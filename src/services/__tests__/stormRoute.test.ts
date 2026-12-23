@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { RouteAlternative, HourlyWeatherSeries } from '../../types/weather';
 import { buildAnalyzedRoute } from '../departureAdvisor';
+import {
+  buildRegionalGridPoints,
+  computeCellIntensity,
+  evaluateForecastFieldAtDeparture,
+} from '../forecastGrid';
 import { sampleRouteWaypoints } from '../routeSampler';
 import { evaluateWaypointAtDeparture, findClosestHourIndex } from '../weather';
 import { classifyDrivingHazard } from '../weatherClassifier';
@@ -145,5 +150,71 @@ describe('departureAdvisor', () => {
     expect(analyzed.bestAlternativeDeparture).not.toBeNull();
     expect(analyzed.bestAlternativeDeparture?.worstSeverity).toBe('clear');
     expect(analyzed.bestAlternativeDeparture?.offsetHours).toBe(2);
+  });
+});
+
+describe('forecastGrid', () => {
+  it('builds a padded 5x5 regional grid around the route and updates with departure time', () => {
+    const route = makeStraightRoute(10, 3600);
+    const sampled = sampleRouteWaypoints(route, { targetIntervalSeconds: 1800 });
+    const { bounds, gridPoints } = buildRegionalGridPoints(route, sampled, 5, 5);
+
+    expect(gridPoints).toHaveLength(25);
+    expect(bounds[0][0]).toBeLessThan(route.coordinates[0][0]);
+    expect(bounds[1][0]).toBeGreaterThan(route.coordinates[9][0]);
+
+    const clearIntensity = computeCellIntensity({
+      weatherCode: 0,
+      temperatureC: 18,
+      precipitationMm: 0,
+      snowfallCm: 0,
+      windSpeedKmh: 10,
+      windGustsKmh: 15,
+      visibilityMeters: 24000,
+    });
+    const stormIntensity = computeCellIntensity({
+      weatherCode: 95,
+      temperatureC: 14,
+      precipitationMm: 9,
+      snowfallCm: 0,
+      windSpeedKmh: 55,
+      windGustsKmh: 88,
+      visibilityMeters: 800,
+    });
+    expect(clearIntensity).toBe(0);
+    expect(stormIntensity).toBeGreaterThanOrEqual(0.88);
+
+    const baseDate = new Date('2026-12-23T12:00:00Z');
+    const times = ['2026-12-23T12:00', '2026-12-23T13:00', '2026-12-23T14:00', '2026-12-23T15:00'];
+    const series: HourlyWeatherSeries = {
+      time: times,
+      temperatureC: [15, 15, 15, 15],
+      precipitationMm: [10, 10, 0, 0],
+      rainMm: [10, 10, 0, 0],
+      snowfallCm: [0, 0, 0, 0],
+      weatherCode: [95, 95, 0, 0],
+      windSpeedKmh: [40, 40, 10, 10],
+      windGustsKmh: [75, 75, 15, 15],
+      visibilityMeters: [1000, 1000, 24000, 24000],
+      precipProbability: [95, 95, 0, 0],
+    };
+
+    const cachedGrid = {
+      bounds,
+      rows: 5,
+      cols: 5,
+      gridPoints,
+      hourlyByCell: gridPoints.map(() => series),
+    };
+
+    const fieldNow = evaluateForecastFieldAtDeparture(cachedGrid, baseDate, 3600);
+    const fieldLater = evaluateForecastFieldAtDeparture(
+      cachedGrid,
+      new Date(baseDate.getTime() + 2 * 3600 * 1000),
+      3600
+    );
+
+    expect(fieldNow?.values[0]).toBeGreaterThan(0.8);
+    expect(fieldLater?.values[0]).toBe(0);
   });
 });

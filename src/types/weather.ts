@@ -2,6 +2,19 @@ export type UnitSystem = 'imperial' | 'metric';
 
 export type HazardSeverity = 'clear' | 'advisory' | 'warning' | 'severe';
 
+export type MapLayerMode = 'radar' | 'gradient' | 'off';
+
+export interface ForecastFieldOverlay {
+  /** [[southLat, westLon], [northLat, eastLon]] */
+  bounds: [[number, number], [number, number]];
+  rows: number;
+  cols: number;
+  /** Row-major intensities in [0, 1] from south-to-north, west-to-east */
+  values: number[];
+  /** Human-readable time window label for the HUD */
+  timeLabel: string;
+}
+
 export interface LatLon {
   lat: number;
   lon: number;
@@ -110,6 +123,7 @@ export interface AnalyzedRoute {
   subheadline: string;
   departureOptions: DepartureOption[];
   bestAlternativeDeparture: DepartureOption | null;
+  forecastField: ForecastFieldOverlay | null;
 }
 
 export interface RadarFrame {

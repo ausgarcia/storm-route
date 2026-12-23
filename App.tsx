@@ -28,6 +28,7 @@ import {
 import {
   AnalyzedRoute,
   LatLon,
+  MapLayerMode,
   PlaceSuggestion,
   RadarFrame,
   UnitSystem,
@@ -132,10 +133,10 @@ function StormRouteScreen() {
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  // Global RainViewer live radar state
+  // Global RainViewer live radar & Forecast Field layer state
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
   const [radarFrameIndex, setRadarFrameIndex] = useState(0);
-  const [radarVisible, setRadarVisible] = useState(true);
+  const [layerMode, setLayerMode] = useState<MapLayerMode>('radar');
   const [radarPlaying, setRadarPlaying] = useState(true);
   const [basemap, setBasemap] = useState<'dark' | 'light'>('dark');
 
@@ -177,12 +178,12 @@ function StormRouteScreen() {
   }, []);
 
   useEffect(() => {
-    if (!radarVisible || !radarPlaying || radarFrames.length < 2) return;
+    if (layerMode !== 'radar' || !radarPlaying || radarFrames.length < 2) return;
     const timer = setInterval(() => {
       setRadarFrameIndex((prev) => (prev + 1) % radarFrames.length);
     }, 900);
     return () => clearInterval(timer);
-  }, [radarVisible, radarPlaying, radarFrames.length]);
+  }, [layerMode, radarPlaying, radarFrames.length]);
 
   const handleUseCurrentLocation = useCallback(async () => {
     setLocating(true);
@@ -239,6 +240,7 @@ function StormRouteScreen() {
         setSelectedRouteIndex(0);
         setDepartureOffsetHours(offsetHours);
         setFitBoundsKey(`${from.id}_${to.id}_${Date.now()}`);
+        setLayerMode('gradient');
         setSearchOpen(false);
       } catch (err) {
         setErrorText(
@@ -255,13 +257,16 @@ function StormRouteScreen() {
     (nextHours: number) => {
       const clamped = Math.max(0, Math.min(48, nextHours));
       setDepartureOffsetHours(clamped);
+      if (clamped > 0 && layerMode === 'radar') {
+        setLayerMode('gradient');
+      }
       if (cachedRoutes.length > 0) {
         const nextDate = new Date(Date.now() + clamped * 3600 * 1000);
         const updated = reevaluateTripAtDeparture(cachedRoutes, nextDate);
         setAnalyzedRoutes(updated);
       }
     },
-    [cachedRoutes]
+    [cachedRoutes, layerMode]
   );
 
   const handleSwap = useCallback(() => {
@@ -309,7 +314,8 @@ function StormRouteScreen() {
       segments,
       waypoints,
       radarTileUrl: activeRadarFrame?.tileUrlTemplate ?? null,
-      radarVisible,
+      layerMode,
+      forecastField: activeRoute?.forecastField ?? null,
       radarOpacity: 0.68,
       basemap,
       selectedWaypointIndex,
@@ -320,7 +326,7 @@ function StormRouteScreen() {
   }, [
     activeRoute,
     activeRadarFrame,
-    radarVisible,
+    layerMode,
     basemap,
     selectedWaypointIndex,
     focusWaypointIndex,
@@ -513,8 +519,14 @@ function StormRouteScreen() {
     >
       <RadarMap state={mapState} onSelectWaypoint={handleSelectWaypointFromMap} />
       <RadarControlsBar
-        radarVisible={radarVisible}
-        onToggleRadar={() => setRadarVisible((v) => !v)}
+        layerMode={layerMode}
+        onChangeLayerMode={setLayerMode}
+        hasForecastField={Boolean(activeRoute?.forecastField)}
+        forecastTimeLabel={activeRoute?.forecastField?.timeLabel ?? null}
+        departureOffsetHours={departureOffsetHours}
+        onStepDepartureHours={(delta) =>
+          handleChangeDepartureOffset(departureOffsetHours + delta)
+        }
         isPlaying={radarPlaying}
         onTogglePlay={() => setRadarPlaying((p) => !p)}
         frames={radarFrames}
