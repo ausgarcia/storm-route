@@ -6,7 +6,10 @@ import {
 } from '../types/weather';
 import { formatClockTime } from '../utils/format';
 import { fetchBatchHourlyWeather, findClosestHourIndex } from './weather';
-import { classifyDrivingHazard } from './weatherClassifier';
+import {
+  assessResidualRoadHazard,
+  classifyDrivingHazard,
+} from './weatherClassifier';
 
 export interface CachedForecastGrid {
   bounds: [[number, number], [number, number]];
@@ -195,7 +198,7 @@ export function evaluateForecastFieldAtDeparture(
     const etaDate = new Date(departureDate.getTime() + pt.elapsedSeconds * 1000);
     const idx = findClosestHourIndex(series.time, etaDate);
 
-    return computeCellIntensity({
+    const activeIntensity = computeCellIntensity({
       weatherCode: series.weatherCode[idx] ?? 0,
       temperatureC: series.temperatureC[idx] ?? 15,
       precipitationMm: series.precipitationMm[idx] ?? 0,
@@ -204,6 +207,8 @@ export function evaluateForecastFieldAtDeparture(
       windGustsKmh: series.windGustsKmh[idx] ?? 0,
       visibilityMeters: series.visibilityMeters[idx] ?? 24000,
     });
+    const residual = assessResidualRoadHazard(series, idx);
+    return Math.max(activeIntensity, residual.intensity);
   });
 
   const arrivalIso = new Date(

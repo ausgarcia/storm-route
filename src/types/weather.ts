@@ -59,6 +59,7 @@ export interface HourlyWeatherSeries {
   precipitationMm: number[];
   rainMm: number[];
   snowfallCm: number[];
+  snowDepthMeters?: number[];
   weatherCode: number[];
   windSpeedKmh: number[];
   windGustsKmh: number[];

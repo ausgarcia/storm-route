@@ -4,7 +4,11 @@ import {
   WeatherAlert,
   WaypointForecast,
 } from '../types/weather';
-import { classifyDrivingHazard } from './weatherClassifier';
+import {
+  assessResidualRoadHazard,
+  classifyDrivingHazard,
+  elevateSeverity,
+} from './weatherClassifier';
 
 interface OpenMeteoLocationPayload {
   hourly?: {
@@ -13,6 +17,7 @@ interface OpenMeteoLocationPayload {
     precipitation?: number[];
     rain?: number[];
     snowfall?: number[];
+    snow_depth?: number[];
     weather_code?: number[];
     wind_speed_10m?: number[];
     wind_gusts_10m?: number[];
@@ -41,6 +46,7 @@ export async function fetchBatchHourlyWeather(
       'precipitation',
       'rain',
       'snowfall',
+      'snow_depth',
       'weather_code',
       'wind_speed_10m',
       'wind_gusts_10m',
@@ -48,6 +54,7 @@ export async function fetchBatchHourlyWeather(
       'precipitation_probability',
     ].join(','),
     timezone: 'GMT',
+    past_hours: '12',
     forecast_days: '4',
   });
 
@@ -69,6 +76,7 @@ export async function fetchBatchHourlyWeather(
       precipitationMm: h.precipitation ?? [],
       rainMm: h.rain ?? [],
       snowfallCm: h.snowfall ?? [],
+      snowDepthMeters: h.snow_depth ?? [],
       weatherCode: h.weather_code ?? [],
       windSpeedKmh: h.wind_speed_10m ?? [],
       windGustsKmh: h.wind_gusts_10m ?? [],
@@ -128,6 +136,13 @@ export function evaluateWaypointAtDeparture(
     visibilityMeters,
   });
 
+  const residual = assessResidualRoadHazard(series, idx);
+  const finalSeverity = elevateSeverity(classified.severity, residual.severity);
+  const finalReasons =
+    residual.reason && !classified.reasons.includes(residual.reason)
+      ? [...classified.reasons, residual.reason]
+      : classified.reasons;
+
   return {
     index: point.index,
     lat: point.lat,
@@ -147,8 +162,8 @@ export function evaluateWaypointAtDeparture(
     windGustsKmh,
     visibilityMeters,
     precipProbability,
-    severity: classified.severity,
-    hazardReasons: classified.reasons,
+    severity: finalSeverity,
+    hazardReasons: finalReasons,
     hourlySeries: series,
   };
 }

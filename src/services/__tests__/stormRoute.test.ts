@@ -8,7 +8,10 @@ import {
 } from '../forecastGrid';
 import { sampleRouteWaypoints } from '../routeSampler';
 import { evaluateWaypointAtDeparture, findClosestHourIndex } from '../weather';
-import { classifyDrivingHazard } from '../weatherClassifier';
+import {
+  assessResidualRoadHazard,
+  classifyDrivingHazard,
+} from '../weatherClassifier';
 
 function makeStraightRoute(pointsCount: number, durationSeconds: number): RouteAlternative {
   const coordinates: [number, number][] = [];
@@ -216,5 +219,58 @@ describe('forecastGrid', () => {
 
     expect(fieldNow?.values[0]).toBeGreaterThan(0.8);
     expect(fieldLater?.values[0]).toBe(0);
+  });
+
+  it('captures lingering post-storm refreeze/snowpack in freezing temps but clears warm rain', () => {
+    const times = [
+      '2026-12-23T10:00',
+      '2026-12-23T11:00',
+      '2026-12-23T12:00',
+      '2026-12-23T13:00',
+      '2026-12-23T14:00',
+    ];
+
+    // Rain 2-3h ago, now dry & freezing (0°C) -> refreeze/black ice warning
+    const refreezeSeries: HourlyWeatherSeries = {
+      time: times,
+      temperatureC: [3, 2, 1, 0, -1],
+      precipitationMm: [4, 2, 0, 0, 0],
+      rainMm: [4, 2, 0, 0, 0],
+      snowfallCm: [0, 0, 0, 0, 0],
+      snowDepthMeters: [0, 0, 0, 0, 0],
+      weatherCode: [63, 61, 3, 0, 0],
+      windSpeedKmh: [15, 15, 10, 10, 10],
+      windGustsKmh: [20, 20, 15, 15, 15],
+      visibilityMeters: [10000, 10000, 24000, 24000, 24000],
+      precipProbability: [90, 80, 10, 0, 0],
+    };
+    const refreeze = assessResidualRoadHazard(refreezeSeries, 4);
+    expect(refreeze.severity).toBe('warning');
+    expect(refreeze.intensity).toBeGreaterThanOrEqual(0.65);
+    expect(refreeze.reason?.toLowerCase()).toContain('black ice');
+
+    // Heavy snow 3h ago, now dry & -4°C -> lingering snowpack warning
+    const snowpackSeries: HourlyWeatherSeries = {
+      ...refreezeSeries,
+      temperatureC: [-3, -3, -4, -4, -4],
+      precipitationMm: [0, 0, 0, 0, 0],
+      rainMm: [0, 0, 0, 0, 0],
+      snowfallCm: [4, 3, 0, 0, 0],
+      snowDepthMeters: [0.04, 0.08, 0.08, 0.08, 0.08],
+      weatherCode: [75, 73, 3, 0, 0],
+    };
+    const snowpack = assessResidualRoadHazard(snowpackSeries, 4);
+    expect(snowpack.severity).toBe('warning');
+    expect(snowpack.intensity).toBeGreaterThanOrEqual(0.62);
+    expect(snowpack.reason?.toLowerCase()).toContain('snowpack');
+
+    // Warm rain 3h ago, now dry & 14°C -> roads dry out, clear!
+    const warmRainSeries: HourlyWeatherSeries = {
+      ...refreezeSeries,
+      temperatureC: [13, 13, 14, 14, 14],
+    };
+    const warmRain = assessResidualRoadHazard(warmRainSeries, 4);
+    expect(warmRain.severity).toBe('clear');
+    expect(warmRain.intensity).toBe(0);
   });
 });

@@ -1,4 +1,4 @@
-import { HazardSeverity } from '../types/weather';
+import { HazardSeverity, HourlyWeatherSeries } from '../types/weather';
 
 export interface WmoDescription {
   label: string;
@@ -167,8 +167,86 @@ const RANK: Record<HazardSeverity, number> = {
   severe: 3,
 };
 
-function elevate(current: HazardSeverity, candidate: HazardSeverity): HazardSeverity {
+export function elevateSeverity(
+  current: HazardSeverity,
+  candidate: HazardSeverity
+): HazardSeverity {
   return RANK[candidate] > RANK[current] ? candidate : current;
+}
+
+function elevate(current: HazardSeverity, candidate: HazardSeverity): HazardSeverity {
+  return elevateSeverity(current, candidate);
+}
+
+export interface ResidualRoadHazard {
+  severity: HazardSeverity;
+  intensity: number;
+  reason: string | null;
+}
+
+/**
+ * Assesses lingering post-storm road-surface hazards (refreeze/black ice,
+ * residual snowpack, and slush) by looking back up to 12 hours in the hourly
+ * series combined with current temperature and snow depth.
+ * Warm rain does NOT linger once precipitation stops.
+ */
+export function assessResidualRoadHazard(
+  series: HourlyWeatherSeries,
+  targetIdx: number
+): ResidualRoadHazard {
+  if (!series || series.time.length === 0 || targetIdx < 0) {
+    return { severity: 'clear', intensity: 0, reason: null };
+  }
+
+  const currentTempC = series.temperatureC[targetIdx] ?? 15;
+  const snowDepthCm = (series.snowDepthMeters?.[targetIdx] ?? 0) * 100;
+
+  // Look back up to 12 prior hours for recent accumulation
+  const lookbackStart = Math.max(0, targetIdx - 12);
+  let recentSnowCm = 0;
+  let recentPrecipMm = 0;
+  for (let i = lookbackStart; i < targetIdx; i++) {
+    recentSnowCm += Math.max(0, series.snowfallCm[i] ?? 0);
+    recentPrecipMm += Math.max(0, series.precipitationMm[i] ?? 0);
+  }
+
+  // Refreeze / black ice after recent wet precipitation drops to/below freezing
+  if (recentPrecipMm >= 1.5 && currentTempC <= 0.5) {
+    return {
+      severity: 'warning',
+      intensity: 0.68,
+      reason: 'Lingering refreeze / black ice risk after recent precipitation',
+    };
+  }
+
+  // Substantial residual snowpack on roads in freezing conditions
+  if ((recentSnowCm >= 5.0 || snowDepthCm >= 12) && currentTempC <= 1.5) {
+    return {
+      severity: 'warning',
+      intensity: 0.65,
+      reason:
+        recentSnowCm >= 5.0
+          ? `Lingering snowpack on roads (${recentSnowCm.toFixed(0)} cm recent snow)`
+          : `Snow-packed roads (${Math.round(snowDepthCm)} cm snow depth)`,
+    };
+  }
+
+  // Moderate lingering slush / slick patches
+  if (
+    ((recentSnowCm >= 1.5 || snowDepthCm >= 4) && currentTempC <= 2.5) ||
+    (recentPrecipMm >= 0.8 && currentTempC <= 1.5)
+  ) {
+    return {
+      severity: 'advisory',
+      intensity: 0.38,
+      reason:
+        recentSnowCm >= 1.5 || snowDepthCm >= 4
+          ? 'Lingering slush / slick patches from recent snow'
+          : 'Slick / icy spots possible after recent precipitation',
+    };
+  }
+
+  return { severity: 'clear', intensity: 0, reason: null };
 }
 
 export interface WeatherConditionsInput {
