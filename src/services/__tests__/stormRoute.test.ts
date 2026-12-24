@@ -10,6 +10,7 @@ import { sampleRouteWaypoints } from '../routeSampler';
 import { evaluateWaypointAtDeparture, findClosestHourIndex } from '../weather';
 import {
   buildLocalForecastFieldSvg,
+  describeLocalHazardReason,
   pickLocalDrivingCall,
 } from '../widgetData';
 import {
@@ -326,5 +327,33 @@ describe('forecastGrid', () => {
     });
     expect(svg.startsWith('<svg')).toBe(true);
     expect(svg).toContain('radialGradient');
+
+    // Never show "Mostly Clear" when residual snow or wind gusts drive a hazard call
+    expect(
+      describeLocalHazardReason(
+        { severity: 'clear', conditionLabel: 'Mostly Clear', reasons: [] },
+        { severity: 'warning', intensity: 0.65, reason: 'Snowpack lingering on highway' }
+      )
+    ).toBe('Still snow on roads');
+
+    expect(
+      describeLocalHazardReason(
+        {
+          severity: 'warning',
+          conditionLabel: 'Mostly Clear',
+          reasons: ['Strong crosswind gusts (65 km/h)'],
+        },
+        { severity: 'clear', intensity: 0, reason: null },
+        65
+      )
+    ).toBe('Strong wind gusts (40 mph)');
+
+    expect(
+      describeLocalHazardReason(
+        { severity: 'advisory', conditionLabel: 'Mostly Clear', reasons: ['Gusty winds (48 km/h)'] },
+        { severity: 'warning', intensity: 0.72, reason: 'Post-storm black ice / refreeze risk' },
+        48
+      )
+    ).toBe('Icy roads / refreeze risk');
   });
 });

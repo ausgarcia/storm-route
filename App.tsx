@@ -167,6 +167,37 @@ function StormRouteScreen() {
         if (saved) setSavedCommute(saved);
       })
       .catch(() => {});
+
+    // Always keep Local Alert widget synced to actual device GPS (never typed route origins)
+    if (Platform.OS !== 'web') {
+      (async () => {
+        try {
+          let perm = await Location.getForegroundPermissionsAsync();
+          if (perm.status !== 'granted' && perm.canAskAgain) {
+            perm = await Location.requestForegroundPermissionsAsync();
+          }
+          if (perm.status !== 'granted') return;
+          const pos =
+            (await Location.getCurrentPositionAsync({
+              accuracy: Location.Accuracy.Balanced,
+            }).catch(() => null)) ??
+            (await Location.getLastKnownPositionAsync());
+          if (!pos?.coords) return;
+          const { latitude: lat, longitude: lon } = pos.coords;
+          setUserLocation({ lat, lon });
+          const place = await reverseGeocode(lat, lon).catch(() => null);
+          const loc = await saveLastLocation(
+            lat,
+            lon,
+            place?.name || 'Current Area'
+          );
+          const snap = await refreshLocalDrivingWidgetSnapshot(loc);
+          await pushLocalDrivingWidgetUpdate(snap);
+        } catch {
+          // Ignore silent GPS sync failures
+        }
+      })();
+    }
   }, []);
 
   const toggleUnits = useCallback(() => {
@@ -271,11 +302,6 @@ function StormRouteScreen() {
         setFitBoundsKey(`${from.id}_${to.id}_${Date.now()}`);
         setLayerMode('gradient');
         setSearchOpen(false);
-        // Keep local driving widget location fresh in the background
-        saveLastLocation(from.lat, from.lon, from.name || 'Current Area')
-          .then((loc) => refreshLocalDrivingWidgetSnapshot(loc))
-          .then((snap) => pushLocalDrivingWidgetUpdate(snap))
-          .catch(() => {});
       } catch (err) {
         setErrorText(
           err instanceof Error ? err.message : 'Unable to analyze route weather.'

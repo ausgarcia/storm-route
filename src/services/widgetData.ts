@@ -310,6 +310,92 @@ export function buildLocalForecastFieldSvg(
   );
 }
 
+const GENERIC_SKY_LABELS = new Set([
+  'Clear Sky',
+  'Mostly Clear',
+  'Partly Cloudy',
+  'Overcast',
+]);
+
+/**
+ * Produces a concrete, driver-friendly explanation for the Local Alert widget
+ * so WAIT / DELAY DRIVE / USE CAUTION never displays a confusing "Mostly Clear".
+ */
+export function describeLocalHazardReason(
+  active: {
+    severity: HazardSeverity;
+    conditionLabel: string;
+    reasons: string[];
+  },
+  residual: {
+    severity: HazardSeverity;
+    intensity: number;
+    reason: string | null;
+  },
+  peakWindKmh = 0
+): string {
+  const residualRank = SEVERITY_SCORE[residual.severity];
+  const activeRank = SEVERITY_SCORE[active.severity];
+
+  const residualLabel = (): string => {
+    const text = (residual.reason ?? '').toLowerCase();
+    if (text.includes('ice') || text.includes('refreez')) {
+      return 'Icy roads / refreeze risk';
+    }
+    if (text.includes('snow')) {
+      return 'Still snow on roads';
+    }
+    return 'Slick post-storm roads';
+  };
+
+  // Residual post-storm road conditions are the primary driver
+  if (
+    residual.severity !== 'clear' &&
+    (residualRank > activeRank ||
+      (residualRank === activeRank && GENERIC_SKY_LABELS.has(active.conditionLabel)))
+  ) {
+    return residualLabel();
+  }
+
+  // Active hazard is present
+  if (active.severity !== 'clear') {
+    // If WMO sky code is generic ("Mostly Clear", "Overcast", etc.), surface the actual hazard driver
+    if (GENERIC_SKY_LABELS.has(active.conditionLabel)) {
+      const joined = active.reasons.join(' ').toLowerCase();
+      if (joined.includes('ice') || joined.includes('freez')) {
+        return 'Icy roads / freezing risk';
+      }
+      if (joined.includes('snow')) {
+        return 'Accumulating snow on roads';
+      }
+      if (joined.includes('visibility')) {
+        return 'Low visibility';
+      }
+      if (joined.includes('wind')) {
+        const mph = Math.round(peakWindKmh * 0.621371);
+        return mph >= 25 ? `Strong wind gusts (${mph} mph)` : 'Strong wind gusts';
+      }
+      if (joined.includes('rain') || joined.includes('precip')) {
+        return 'Heavy rain on roads';
+      }
+      if (active.reasons[0]) {
+        return active.reasons[0];
+      }
+      if (residual.intensity >= 0.18) {
+        return residualLabel();
+      }
+    }
+    return active.conditionLabel;
+  }
+
+  // Clear active weather, but lingering residual intensity still noticeable
+  if (residual.intensity >= 0.18) {
+    return residualLabel();
+  }
+
+  return active.conditionLabel;
+}
+
 export interface LocalWindowEvaluation {
   offsetHours: number;
   score: number;
@@ -452,14 +538,11 @@ export async function refreshLocalDrivingWidgetSnapshot(
         : active.severity;
     const baseScore = SEVERITY_SCORE[combinedSeverity];
     const score = Math.max(baseScore, Math.round(residual.intensity * 90));
-    const summary =
-      active.severity !== 'clear'
-        ? active.conditionLabel
-        : residual.intensity >= 0.18
-          ? residual.reason?.toLowerCase().includes('ice')
-            ? 'Icy roads'
-            : 'Lingering snow/ice'
-          : active.conditionLabel;
+    const peakWindKmh = Math.max(
+      centerForecast.windSpeedKmh[bestIdx] ?? 0,
+      centerForecast.windGustsKmh[bestIdx] ?? 0
+    );
+    const summary = describeLocalHazardReason(active, residual, peakWindKmh);
 
     const tempF = Math.round(
       ((centerForecast.temperatureC[bestIdx] ?? 15) * 9) / 5 + 32
