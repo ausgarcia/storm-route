@@ -24,23 +24,42 @@ function movedSignificantly(
   return dLat > 0.03 || dLon > 0.03; // ~2 miles
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+  });
+}
+
 async function resolveBestLocalLocation() {
   try {
     const perm = await Location.getForegroundPermissionsAsync();
     if (perm.status === 'granted') {
-      let coords: { latitude: number; longitude: number } | null = null;
-      try {
-        const current = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        coords = current?.coords ?? null;
-      } catch {
-        // Fallback to last known GPS fix when background/timeout restricts active fix
-      }
+      // Prefer instant getLastKnownPositionAsync in background widget tasks so Android never kills the task waiting on GPS
+      const last = await Location.getLastKnownPositionAsync().catch(() => null);
+      const isFresh =
+        last?.timestamp != null && Date.now() - last.timestamp < 15 * 60 * 1000;
+      let coords: { latitude: number; longitude: number } | null =
+        isFresh && last?.coords ? last.coords : null;
+
       if (!coords) {
-        const last = await Location.getLastKnownPositionAsync();
-        coords = last?.coords ?? null;
+        const current = await withTimeout(
+          Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          }),
+          4000
+        );
+        coords = current?.coords ?? last?.coords ?? null;
       }
+
       if (coords) {
         const prev = await getSavedLastLocation();
         let label = prev?.label || '';
@@ -51,13 +70,12 @@ async function resolveBestLocalLocation() {
           movedSignificantly(coords.latitude, coords.longitude, prev.lat, prev.lon);
 
         if (shouldLookupLabel) {
-          try {
-            const place = await reverseGeocode(coords.latitude, coords.longitude);
-            if (place?.name) {
-              label = place.name;
-            }
-          } catch {
-            // Keep existing label or fallback
+          const place = await withTimeout(
+            reverseGeocode(coords.latitude, coords.longitude),
+            4000
+          );
+          if (place?.name) {
+            label = place.name;
           }
         }
         return await saveLastLocation(
@@ -83,49 +101,40 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
 
   if (widgetInfo.widgetName === 'SavedRouteWidget') {
     const cached = await getCachedCommuteSnapshot();
-    if (cached && widgetAction !== 'WIDGET_CLICK') {
-      renderWidget(
-        <SavedRouteWidget snapshot={cached} width={width} height={height} />
-      );
-    }
+    renderWidget(
+      <SavedRouteWidget snapshot={cached} width={width} height={height} />
+    );
     try {
-      const fresh = await refreshCommuteWidgetSnapshot();
-      renderWidget(
-        <SavedRouteWidget
-          snapshot={fresh ?? cached}
-          width={width}
-          height={height}
-        />
-      );
+      const fresh = await withTimeout(refreshCommuteWidgetSnapshot(), 12000);
+      if (fresh) {
+        renderWidget(
+          <SavedRouteWidget snapshot={fresh} width={width} height={height} />
+        );
+      }
     } catch {
-      renderWidget(
-        <SavedRouteWidget snapshot={cached} width={width} height={height} />
-      );
+      // Cached widget already rendered above
     }
     return;
   }
 
   if (widgetInfo.widgetName === 'LocalDrivingWidget') {
     const cached = await getCachedLocalSnapshot();
-    if (cached && widgetAction !== 'WIDGET_CLICK') {
-      renderWidget(
-        <LocalDrivingWidget snapshot={cached} width={width} height={height} />
-      );
-    }
+    renderWidget(
+      <LocalDrivingWidget snapshot={cached} width={width} height={height} />
+    );
     try {
       const loc = await resolveBestLocalLocation();
-      const fresh = await refreshLocalDrivingWidgetSnapshot(loc);
-      renderWidget(
-        <LocalDrivingWidget
-          snapshot={fresh ?? cached}
-          width={width}
-          height={height}
-        />
+      const fresh = await withTimeout(
+        refreshLocalDrivingWidgetSnapshot(loc),
+        12000
       );
+      if (fresh) {
+        renderWidget(
+          <LocalDrivingWidget snapshot={fresh} width={width} height={height} />
+        );
+      }
     } catch {
-      renderWidget(
-        <LocalDrivingWidget snapshot={cached} width={width} height={height} />
-      );
+      // Cached widget already rendered above
     }
   }
 }

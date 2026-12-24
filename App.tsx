@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Platform,
   Pressable,
   ScrollView,
@@ -28,7 +29,10 @@ import {
 import {
   buildCommuteSnapshotFromAnalysis,
   clearSavedCommuteRoute,
+  getCachedCommuteSnapshot,
+  getCachedLocalSnapshot,
   getSavedCommuteRoute,
+  refreshCommuteWidgetSnapshot,
   refreshLocalDrivingWidgetSnapshot,
   saveCommuteRoute,
   saveCommuteSnapshot,
@@ -168,36 +172,65 @@ function StormRouteScreen() {
       })
       .catch(() => {});
 
-    // Always keep Local Alert widget synced to actual device GPS (never typed route origins)
-    if (Platform.OS !== 'web') {
-      (async () => {
-        try {
-          let perm = await Location.getForegroundPermissionsAsync();
-          if (perm.status !== 'granted' && perm.canAskAgain) {
-            perm = await Location.requestForegroundPermissionsAsync();
-          }
-          if (perm.status !== 'granted') return;
-          const pos =
-            (await Location.getCurrentPositionAsync({
-              accuracy: Location.Accuracy.Balanced,
-            }).catch(() => null)) ??
-            (await Location.getLastKnownPositionAsync());
-          if (!pos?.coords) return;
-          const { latitude: lat, longitude: lon } = pos.coords;
-          setUserLocation({ lat, lon });
-          const place = await reverseGeocode(lat, lon).catch(() => null);
-          const loc = await saveLastLocation(
-            lat,
-            lon,
-            place?.name || 'Current Area'
-          );
-          const snap = await refreshLocalDrivingWidgetSnapshot(loc);
-          await pushLocalDrivingWidgetUpdate(snap);
-        } catch {
-          // Ignore silent GPS sync failures
+    // Re-render both Android widgets immediately on launch & resume
+    // (Android resets widget RemoteViews to a blank initialLayout after APK updates)
+    const syncWidgets = async () => {
+      if (Platform.OS === 'web') return;
+      try {
+        const [cachedCommute, cachedLocal] = await Promise.all([
+          getCachedCommuteSnapshot(),
+          getCachedLocalSnapshot(),
+        ]);
+        await Promise.all([
+          pushSavedRouteWidgetUpdate(cachedCommute),
+          pushLocalDrivingWidgetUpdate(cachedLocal),
+        ]);
+      } catch {
+        // Ignore immediate cache push errors
+      }
+
+      // Refresh pinned commute widget in the background
+      refreshCommuteWidgetSnapshot()
+        .then((fresh) => {
+          if (fresh) return pushSavedRouteWidgetUpdate(fresh);
+        })
+        .catch(() => {});
+
+      // Keep Local Alert widget synced strictly to actual device GPS
+      try {
+        let perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status !== 'granted' && perm.canAskAgain) {
+          perm = await Location.requestForegroundPermissionsAsync();
         }
-      })();
-    }
+        if (perm.status !== 'granted') return;
+        const pos =
+          (await Location.getLastKnownPositionAsync()) ??
+          (await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          }).catch(() => null));
+        if (!pos?.coords) return;
+        const { latitude: lat, longitude: lon } = pos.coords;
+        setUserLocation({ lat, lon });
+        const place = await reverseGeocode(lat, lon).catch(() => null);
+        const loc = await saveLastLocation(
+          lat,
+          lon,
+          place?.name || 'Current Area'
+        );
+        const snap = await refreshLocalDrivingWidgetSnapshot(loc);
+        await pushLocalDrivingWidgetUpdate(snap);
+      } catch {
+        // Ignore silent GPS sync failures
+      }
+    };
+
+    syncWidgets();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncWidgets();
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   const toggleUnits = useCallback(() => {
