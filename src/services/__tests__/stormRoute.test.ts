@@ -299,14 +299,25 @@ describe('forecastGrid', () => {
     expect(warmRain.reason).toBeNull();
   });
 
-  it('produces Leave Now / Wait +Nh local driving calls and valid Forecast Field SVG', () => {
+  it('produces Clear All Day vs urgent Leave Now / Wait +Nh calls and valid Forecast Field SVG', () => {
+    const clearAllDay = pickLocalDrivingCall([
+      { offsetHours: 0, score: 0, severity: 'clear', summary: 'Clear Sky', tempF: 44 },
+      { offsetHours: 3, score: 5, severity: 'clear', summary: 'Mostly Clear', tempF: 46 },
+      { offsetHours: 12, score: 8, severity: 'clear', summary: 'Partly Cloudy', tempF: 40 },
+    ]);
+    expect(clearAllDay.actionCall).toBe('CLEAR ALL DAY');
+    expect(clearAllDay.urgentLeaveNow).toBe(false);
+    expect(clearAllDay.detailLine).toContain('Leave whenever');
+
     const leaveBeforeStorm = pickLocalDrivingCall([
       { offsetHours: 0, score: 5, severity: 'clear', summary: 'Clear', tempF: 36 },
       { offsetHours: 1, score: 15, severity: 'clear', summary: 'Cloudy', tempF: 35 },
       { offsetHours: 2, score: 70, severity: 'warning', summary: 'Moderate Snow', tempF: 30 },
     ]);
-    expect(leaveBeforeStorm.actionCall).toBe('LEAVE NOW');
-    expect(leaveBeforeStorm.detailLine).toContain('in ~2h');
+    expect(leaveBeforeStorm.actionCall).toBe('⚡ LEAVE NOW');
+    expect(leaveBeforeStorm.urgentLeaveNow).toBe(true);
+    expect(leaveBeforeStorm.kickerText).toBe('CLOSING WINDOW · 2H LEFT');
+    expect(leaveBeforeStorm.detailLine).toContain('~2h');
 
     const waitTwoHours = pickLocalDrivingCall([
       { offsetHours: 0, score: 66, severity: 'warning', summary: 'Moderate Snow', tempF: 29 },

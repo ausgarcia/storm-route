@@ -89,6 +89,9 @@ export function LocalDrivingWidget({
   }
 
   const callColor = (snapshot.actionColor || '#38BDF8') as `#${string}`;
+  const kickerColor = (snapshot.kickerColor || '#38BDF8') as `#${string}`;
+  const detailColor = (snapshot.detailColor || '#E2E8F0') as `#${string}`;
+  const kickerLabel = snapshot.kickerText || 'LOCAL FIELD';
 
   return (
     <FlexWidget
@@ -135,15 +138,17 @@ export function LocalDrivingWidget({
           <TextWidget
             text={
               isCompactHeight
-                ? `${snapshot.locationLabel} · ${snapshot.tempLabel}`
-                : 'LOCAL FIELD'
+                ? snapshot.urgentLeaveNow
+                  ? kickerLabel
+                  : `${snapshot.locationLabel} · ${snapshot.tempLabel}`
+                : kickerLabel
             }
             maxLines={1}
             truncate="END"
             style={{
               fontSize: 9.5,
               fontWeight: '800',
-              color: '#38BDF8',
+              color: kickerColor,
               letterSpacing: 0.5,
             }}
           />
@@ -200,7 +205,7 @@ export function LocalDrivingWidget({
           style={{
             fontSize: 11,
             fontWeight: '700',
-            color: '#E2E8F0',
+            color: detailColor,
           }}
         />
 

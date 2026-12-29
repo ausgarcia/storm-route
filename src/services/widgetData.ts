@@ -54,6 +54,11 @@ export interface LocalDrivingSnapshot {
   actionCall: string;
   actionColor: string;
   detailLine: string;
+  kickerText?: string;
+  kickerColor?: string;
+  detailColor?: string;
+  urgentLeaveNow?: boolean;
+  fieldValues?: number[];
   tempLabel: string;
   forecastFieldSvg: string;
   updatedLabel: string;
@@ -408,6 +413,10 @@ export function pickLocalDrivingCall(windows: LocalWindowEvaluation[]): {
   actionCall: string;
   actionColor: string;
   detailLine: string;
+  kickerText: string;
+  kickerColor: string;
+  detailColor: string;
+  urgentLeaveNow: boolean;
   severity: HazardSeverity;
 } {
   const now = windows[0];
@@ -416,25 +425,54 @@ export function pickLocalDrivingCall(windows: LocalWindowEvaluation[]): {
       actionCall: 'CHECK APP',
       actionColor: '#38BDF8',
       detailLine: 'Tap to load local driving weather',
+      kickerText: 'LOCAL FIELD',
+      kickerColor: '#38BDF8',
+      detailColor: '#E2E8F0',
+      urgentLeaveNow: false,
       severity: 'clear',
     };
   }
 
-  // Case 1: Clear right now
+  // Case 1: Clear right now — differentiate urgent closing window vs. clear all day
   if (now.score < 22) {
-    const incoming = windows.slice(1).find((w) => w.score >= 42);
-    if (incoming) {
+    const incomingSoon = windows
+      .slice(1)
+      .find((w) => w.offsetHours <= 6 && w.score >= 42);
+    if (incomingSoon) {
       return {
-        actionCall: 'LEAVE NOW',
+        actionCall: '⚡ LEAVE NOW',
+        actionColor: '#38BDF8',
+        detailLine: `Beat incoming ${incomingSoon.summary} (~${incomingSoon.offsetHours}h)`,
+        kickerText: `CLOSING WINDOW · ${incomingSoon.offsetHours}H LEFT`,
+        kickerColor: '#FACC15',
+        detailColor: '#FDE047',
+        urgentLeaveNow: true,
+        severity: 'clear',
+      };
+    }
+    const incomingLater = windows
+      .slice(1)
+      .find((w) => w.offsetHours > 6 && w.score >= 42);
+    if (incomingLater) {
+      return {
+        actionCall: 'CLEAR FOR NOW',
         actionColor: '#10B981',
-        detailLine: `Clear now · ${incoming.summary} in ~${incoming.offsetHours}h`,
+        detailLine: `Clear now · ${incomingLater.summary} in ~${incomingLater.offsetHours}h`,
+        kickerText: 'LOCAL FIELD',
+        kickerColor: '#38BDF8',
+        detailColor: '#CBD5E1',
+        urgentLeaveNow: false,
         severity: 'clear',
       };
     }
     return {
-      actionCall: 'LEAVE NOW',
+      actionCall: 'CLEAR ALL DAY',
       actionColor: '#10B981',
-      detailLine: `Clear roads · ${now.summary}`,
+      detailLine: 'Clear roads all day · Leave whenever',
+      kickerText: 'LOCAL FIELD',
+      kickerColor: '#38BDF8',
+      detailColor: '#CBD5E1',
+      urgentLeaveNow: false,
       severity: 'clear',
     };
   }
@@ -442,7 +480,7 @@ export function pickLocalDrivingCall(windows: LocalWindowEvaluation[]): {
   // Case 2: Currently inclement — look for a cleaner window in +1h..+6h
   const better = windows
     .slice(1)
-    .find((w) => w.score <= Math.max(18, now.score - 22));
+    .find((w) => w.offsetHours <= 6 && w.score <= Math.max(18, now.score - 22));
 
   if (better) {
     const waitLabel =
@@ -452,6 +490,10 @@ export function pickLocalDrivingCall(windows: LocalWindowEvaluation[]): {
       actionCall: waitLabel,
       actionColor: color,
       detailLine: `${now.summary} now · Better in +${better.offsetHours}h`,
+      kickerText: 'LOCAL FIELD',
+      kickerColor: '#38BDF8',
+      detailColor: '#E2E8F0',
+      urgentLeaveNow: false,
       severity: now.severity,
     };
   }
@@ -462,6 +504,10 @@ export function pickLocalDrivingCall(windows: LocalWindowEvaluation[]): {
       actionCall: 'DELAY DRIVE',
       actionColor: '#EF4444',
       detailLine: `${now.summary} · Persists next 6h`,
+      kickerText: 'LOCAL FIELD',
+      kickerColor: '#38BDF8',
+      detailColor: '#E2E8F0',
+      urgentLeaveNow: false,
       severity: now.severity,
     };
   }
@@ -470,6 +516,10 @@ export function pickLocalDrivingCall(windows: LocalWindowEvaluation[]): {
     actionCall: 'USE CAUTION',
     actionColor: '#F59E0B',
     detailLine: `${now.summary} · Steady next few hrs`,
+    kickerText: 'LOCAL FIELD',
+    kickerColor: '#38BDF8',
+    detailColor: '#E2E8F0',
+    urgentLeaveNow: false,
     severity: now.severity,
   };
 }
@@ -512,7 +562,7 @@ export async function refreshLocalDrivingWidgetSnapshot(
     (await fetchBatchHourlyWeather([syntheticWaypoint]))[0];
 
   const nowDate = new Date();
-  const offsets = [0, 1, 2, 3, 4, 6];
+  const offsets = [0, 1, 2, 3, 4, 6, 9, 12];
   const windows: LocalWindowEvaluation[] = offsets.map((offsetHours) => {
     const targetDate = new Date(nowDate.getTime() + offsetHours * 3600_000);
     const bestIdx = findClosestHourIndex(centerForecast.time, targetDate);
@@ -566,6 +616,11 @@ export async function refreshLocalDrivingWidgetSnapshot(
     actionCall: call.actionCall,
     actionColor: call.actionColor,
     detailLine: call.detailLine,
+    kickerText: call.kickerText,
+    kickerColor: call.kickerColor,
+    detailColor: call.detailColor,
+    urgentLeaveNow: call.urgentLeaveNow,
+    fieldValues: overlay?.values ? [...overlay.values] : undefined,
     tempLabel: `${windows[0]?.tempF ?? '--'}°F`,
     forecastFieldSvg: svg,
     updatedLabel: formatShortTime(nowDate),

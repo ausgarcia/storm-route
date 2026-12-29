@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { HazardSummaryPanel } from './src/components/HazardSummaryPanel';
+import { LocalConditionsCard } from './src/components/LocalConditionsCard';
 import { PlaceSearchInput } from './src/components/PlaceSearchInput';
 import { RadarControlsBar } from './src/components/RadarControlsBar';
 import { RadarMap } from './src/components/RadarMap';
@@ -32,6 +33,7 @@ import {
   getCachedCommuteSnapshot,
   getCachedLocalSnapshot,
   getSavedCommuteRoute,
+  LocalDrivingSnapshot,
   refreshCommuteWidgetSnapshot,
   refreshLocalDrivingWidgetSnapshot,
   saveCommuteRoute,
@@ -152,6 +154,8 @@ function StormRouteScreen() {
   const [loadingRoute, setLoadingRoute] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [savedCommute, setSavedCommute] = useState<SavedCommute | null>(null);
+  const [localSnapshot, setLocalSnapshot] = useState<LocalDrivingSnapshot | null>(null);
+  const [loadingLocal, setLoadingLocal] = useState(false);
 
   // Global RainViewer live radar & Forecast Field layer state
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
@@ -181,6 +185,7 @@ function StormRouteScreen() {
           getCachedCommuteSnapshot(),
           getCachedLocalSnapshot(),
         ]);
+        if (cachedLocal) setLocalSnapshot(cachedLocal);
         await Promise.all([
           pushSavedRouteWidgetUpdate(cachedCommute),
           pushLocalDrivingWidgetUpdate(cachedLocal),
@@ -218,6 +223,7 @@ function StormRouteScreen() {
           place?.name || 'Current Area'
         );
         const snap = await refreshLocalDrivingWidgetSnapshot(loc);
+        if (snap) setLocalSnapshot(snap);
         await pushLocalDrivingWidgetUpdate(snap);
       } catch {
         // Ignore silent GPS sync failures
@@ -288,7 +294,10 @@ function StormRouteScreen() {
         setOrigin(place);
         saveLastLocation(lat, lon, place.name || 'Current Area')
           .then((loc) => refreshLocalDrivingWidgetSnapshot(loc))
-          .then((snap) => pushLocalDrivingWidgetUpdate(snap))
+          .then((snap) => {
+            if (snap) setLocalSnapshot(snap);
+            return pushLocalDrivingWidgetUpdate(snap);
+          })
           .catch(() => {});
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
@@ -304,13 +313,64 @@ function StormRouteScreen() {
         setOrigin(place);
         saveLastLocation(lat, lon, place.name || 'Current Area')
           .then((loc) => refreshLocalDrivingWidgetSnapshot(loc))
-          .then((snap) => pushLocalDrivingWidgetUpdate(snap))
+          .then((snap) => {
+            if (snap) setLocalSnapshot(snap);
+            return pushLocalDrivingWidgetUpdate(snap);
+          })
           .catch(() => {});
       }
     } catch {
       setErrorText('Could not get current location. Enter a starting city manually.');
     } finally {
       setLocating(false);
+    }
+  }, []);
+
+  const handleRefreshLocalConditions = useCallback(async () => {
+    setLoadingLocal(true);
+    try {
+      let lat: number | null = null;
+      let lon: number | null = null;
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: false,
+            timeout: 8000,
+          });
+        });
+        lat = pos.coords.latitude;
+        lon = pos.coords.longitude;
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const pos =
+            (await Location.getCurrentPositionAsync({
+              accuracy: Location.Accuracy.Balanced,
+            }).catch(() => null)) ??
+            (await Location.getLastKnownPositionAsync());
+          if (pos?.coords) {
+            lat = pos.coords.latitude;
+            lon = pos.coords.longitude;
+          }
+        }
+      }
+
+      if (lat != null && lon != null) {
+        setUserLocation({ lat, lon });
+        const place = await reverseGeocode(lat, lon).catch(() => null);
+        const loc = await saveLastLocation(lat, lon, place?.name || 'Current Area');
+        const snap = await refreshLocalDrivingWidgetSnapshot(loc);
+        if (snap) setLocalSnapshot(snap);
+        await pushLocalDrivingWidgetUpdate(snap);
+      } else {
+        const snap = await refreshLocalDrivingWidgetSnapshot();
+        if (snap) setLocalSnapshot(snap);
+        await pushLocalDrivingWidgetUpdate(snap);
+      }
+    } catch {
+      // Ignore refresh failure gracefully
+    } finally {
+      setLoadingLocal(false);
     }
   }, []);
 
@@ -641,6 +701,12 @@ function StormRouteScreen() {
       contentContainerStyle={styles.panelContent}
       keyboardShouldPersistTaps="handled"
     >
+      <LocalConditionsCard
+        snapshot={localSnapshot}
+        loading={loadingLocal}
+        onRefresh={handleRefreshLocalConditions}
+      />
+
       {searchCard}
 
       {analyzedRoutes.length === 0 && !loadingRoute && (
