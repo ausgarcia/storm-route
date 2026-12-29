@@ -1,14 +1,13 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Image,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { LocalDrivingSnapshot } from '../services/widgetData';
+import { MiniSvgPreview } from './MiniSvgPreview';
 
 export interface LocalConditionsCardProps {
   snapshot: LocalDrivingSnapshot | null;
@@ -16,62 +15,20 @@ export interface LocalConditionsCardProps {
   onRefresh: () => void;
 }
 
-function intensityStyle(v: number): { color: string; opacity: number } | null {
-  if (v < 0.14) return null;
-  if (v < 0.36) return { color: '#22C55E', opacity: 0.45 };
-  if (v < 0.56) return { color: '#EAB308', opacity: 0.58 };
-  if (v < 0.74) return { color: '#F97316', opacity: 0.7 };
-  if (v < 0.88) return { color: '#EF4444', opacity: 0.8 };
-  return { color: '#E879F9', opacity: 0.86 };
-}
-
-function NativeMiniForecastField({ values }: { values?: number[] }) {
-  const size = 64;
-  const pad = 8;
-  const inner = size - pad * 2;
-  const rows = 5;
-  const cols = 5;
-  const cells = values && values.length >= 25 ? values : [];
-
-  return (
-    <View style={styles.miniMapBox}>
-      {cells.map((val, idx) => {
-        const st = intensityStyle(val);
-        if (!st) return null;
-        const r = Math.floor(idx / cols);
-        const c = idx % cols;
-        const cx = pad + (c / (cols - 1)) * inner;
-        const cy = pad + ((rows - 1 - r) / (rows - 1)) * inner;
-        const radius = 11 + val * 8;
-        return (
-          <View
-            key={`cell-${idx}`}
-            style={{
-              position: 'absolute',
-              left: cx - radius,
-              top: cy - radius,
-              width: radius * 2,
-              height: radius * 2,
-              borderRadius: radius,
-              backgroundColor: st.color,
-              opacity: st.opacity * 0.6,
-            }}
-          />
-        );
-      })}
-      {/* Radar rings */}
-      <View style={[styles.ring, { width: 50, height: 50, borderRadius: 25, left: 7, top: 7 }]} />
-      <View style={[styles.ring, { width: 32, height: 32, borderRadius: 16, left: 16, top: 16 }]} />
-      <View style={[styles.ring, { width: 14, height: 14, borderRadius: 7, left: 25, top: 25 }]} />
-      {/* Crosshairs */}
-      <View style={styles.crossV} />
-      <View style={styles.crossH} />
-      {/* Center GPS dot */}
-      <View style={styles.centerHalo} />
-      <View style={styles.centerDot} />
-    </View>
-  );
-}
+const FALLBACK_FIELD_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140">` +
+  `<defs><clipPath id="rc"><rect width="140" height="140" rx="22" ry="22"/></clipPath>` +
+  `<radialGradient id="bg" cx="50%" cy="50%" r="70%"><stop offset="0%" stop-color="#11203B"/><stop offset="100%" stop-color="#050A14"/></radialGradient></defs>` +
+  `<g clip-path="url(#rc)">` +
+  `<rect width="140" height="140" fill="url(#bg)"/>` +
+  `<circle cx="70" cy="70" r="54" fill="none" stroke="#38BDF8" stroke-width="1" opacity="0.28"/>` +
+  `<circle cx="70" cy="70" r="34" fill="none" stroke="#38BDF8" stroke-width="1" opacity="0.32"/>` +
+  `<circle cx="70" cy="70" r="15" fill="none" stroke="#38BDF8" stroke-width="1" opacity="0.36"/>` +
+  `<line x1="70" y1="12" x2="70" y2="128" stroke="#38BDF8" stroke-width="0.8" opacity="0.22"/>` +
+  `<line x1="12" y1="70" x2="128" y2="70" stroke="#38BDF8" stroke-width="0.8" opacity="0.22"/>` +
+  `<circle cx="70" cy="70" r="7.5" fill="#38BDF8" opacity="0.28"/>` +
+  `<circle cx="70" cy="70" r="4.2" fill="#38BDF8" stroke="#F8FAFC" stroke-width="1.6"/>` +
+  `</g></svg>`;
 
 export function LocalConditionsCard({
   snapshot,
@@ -81,7 +38,7 @@ export function LocalConditionsCard({
   if (!snapshot) {
     return (
       <Pressable onPress={onRefresh} style={styles.emptyCard} disabled={loading}>
-        <NativeMiniForecastField />
+        <MiniSvgPreview svg={FALLBACK_FIELD_SVG} size={64} />
         <View style={styles.emptyRight}>
           <Text style={styles.kicker}>LOCAL DRIVING ALERT · GPS</Text>
           <Text style={styles.emptyTitle}>
@@ -107,25 +64,11 @@ export function LocalConditionsCard({
   const kickerColor = snapshot.kickerColor || '#38BDF8';
   const pillBg = snapshot.actionColor || '#10B981';
   const detailColor = snapshot.detailColor || '#E2E8F0';
-  const useWebSvg = Platform.OS === 'web' && Boolean(snapshot.forecastFieldSvg);
+  const svg = snapshot.forecastFieldSvg || FALLBACK_FIELD_SVG;
 
   return (
-    <View
-      style={[
-        styles.card,
-        urgent && styles.cardUrgent,
-      ]}
-    >
-      {useWebSvg ? (
-        <Image
-          source={{
-            uri: `data:image/svg+xml;utf8,${encodeURIComponent(snapshot.forecastFieldSvg)}`,
-          }}
-          style={styles.webSvgImg}
-        />
-      ) : (
-        <NativeMiniForecastField values={snapshot.fieldValues} />
-      )}
+    <View style={[styles.card, urgent && styles.cardUrgent]}>
+      <MiniSvgPreview svg={svg} size={64} />
 
       <View style={styles.right}>
         <View style={styles.topRow}>
@@ -218,60 +161,6 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
     fontSize: 11,
     fontWeight: '800',
-  },
-  webSvgImg: {
-    width: 64,
-    height: 64,
-    borderRadius: 12,
-  },
-  miniMapBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 12,
-    backgroundColor: '#091428',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  ring: {
-    position: 'absolute',
-    borderWidth: 0.8,
-    borderColor: 'rgba(56, 189, 248, 0.32)',
-  },
-  crossV: {
-    position: 'absolute',
-    left: 31.5,
-    top: 6,
-    width: 1,
-    height: 52,
-    backgroundColor: 'rgba(56, 189, 248, 0.2)',
-  },
-  crossH: {
-    position: 'absolute',
-    top: 31.5,
-    left: 6,
-    height: 1,
-    width: 52,
-    backgroundColor: 'rgba(56, 189, 248, 0.2)',
-  },
-  centerHalo: {
-    position: 'absolute',
-    left: 26,
-    top: 26,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.3)',
-  },
-  centerDot: {
-    position: 'absolute',
-    left: 29,
-    top: 29,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#38BDF8',
-    borderWidth: 1.2,
-    borderColor: '#F8FAFC',
   },
   right: {
     flex: 1,
