@@ -20,22 +20,24 @@
   </a>
 </p>
 
-## Screenshots
+<p align="center">
+  <img src="docs/store/feature-graphic.png" alt="StormRoute — Outsmart storms on every drive with live radar and smarter departures" width="100%" />
+</p>
 
-<table>
-  <tr>
-    <td align="center" width="70%">
-      <img src="docs/screenshots/desktop.png" alt="StormRoute desktop view" width="100%" />
-      <br />
-      <sub>Desktop (Web)</sub>
-    </td>
-    <td align="center" width="30%">
-      <img src="docs/screenshots/mobile.png" alt="StormRoute mobile view" width="100%" />
-      <br />
-      <sub>Mobile (Responsive / Android)</sub>
-    </td>
-  </tr>
-</table>
+## Google Play Store Showcase
+
+<p align="center">
+  <img src="docs/store/phone-1.png" alt="Beat Storms Before You Drive — Departure Advisor" width="210" />
+  <img src="docs/store/phone-2.png" alt="Live Precipitation Radar — Full-Screen RainViewer Map" width="210" />
+  <img src="docs/store/phone-3.png" alt="Clear Go-or-Wait Verdicts — Forecast Field" width="210" />
+  <img src="docs/store/phone-4.png" alt="Plan Any Drive Worldwide — Global Routing" width="210" />
+</p>
+
+## Desktop View
+
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="StormRoute desktop view" width="100%" />
+</p>
 
 ## Features in Release (`v1.0.3`)
 
