@@ -154,7 +154,13 @@ export function buildRadarMapHtml(): string {
       var markerMap = {};
       var lastFitKey = '';
       var lastFocusKey = '';
+      var hasCenteredOnUser = false;
+      var userInteracted = false;
       var activePinDropTarget = null;
+
+      map.on('zoomstart dragstart', function() {
+        userInteracted = true;
+      });
 
       map.on('click', function(e) {
         if (!activePinDropTarget || !e || !e.latlng) return;
@@ -441,9 +447,11 @@ export function buildRadarMapHtml(): string {
         // Fit bounds when route changes
         if (state.fitBoundsKey && state.fitBoundsKey !== lastFitKey && allCoords.length >= 2) {
           lastFitKey = state.fitBoundsKey;
+          hasCenteredOnUser = true;
           var bounds = L.latLngBounds(allCoords);
           map.fitBounds(bounds, { padding: [36, 36], maxZoom: 12 });
-        } else if (state.center && !lastFitKey && allCoords.length === 0) {
+        } else if (state.center && !hasCenteredOnUser && !userInteracted && !lastFitKey && allCoords.length === 0) {
+          hasCenteredOnUser = true;
           map.setView(state.center, 6);
         }
 
