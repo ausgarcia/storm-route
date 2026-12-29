@@ -179,6 +179,12 @@ function StormRouteScreen() {
     // Re-render both Android widgets immediately on launch & resume
     // (Android resets widget RemoteViews to a blank initialLayout after APK updates)
     const syncWidgets = async () => {
+      try {
+        const cachedLocal = await getCachedLocalSnapshot();
+        if (cachedLocal) setLocalSnapshot(cachedLocal);
+      } catch {
+        // Ignore cache read errors
+      }
       if (Platform.OS === 'web') return;
       try {
         const [cachedCommute, cachedLocal] = await Promise.all([
@@ -695,18 +701,22 @@ function StormRouteScreen() {
     </View>
   );
 
+  const localFieldSection = (
+    <View style={styles.localTopWrap}>
+      <LocalConditionsCard
+        snapshot={localSnapshot}
+        loading={loadingLocal}
+        onRefresh={handleRefreshLocalConditions}
+      />
+    </View>
+  );
+
   const dashboardBody = (
     <ScrollView
       style={styles.panelScroll}
       contentContainerStyle={styles.panelContent}
       keyboardShouldPersistTaps="handled"
     >
-      <LocalConditionsCard
-        snapshot={localSnapshot}
-        loading={loadingLocal}
-        onRefresh={handleRefreshLocalConditions}
-      />
-
       {searchCard}
 
       {analyzedRoutes.length === 0 && !loadingRoute && (
@@ -821,10 +831,14 @@ function StormRouteScreen() {
       {isWide ? (
         <View style={styles.wideLayout}>
           <View style={styles.sidebar}>{dashboardBody}</View>
-          {mapArea}
+          <View style={styles.mapColumnWide}>
+            {localFieldSection}
+            {mapArea}
+          </View>
         </View>
       ) : (
         <View style={styles.mobileLayout}>
+          {!mapExpanded && localFieldSection}
           {mapArea}
           {!mapExpanded && <View style={styles.mobileDashboard}>{dashboardBody}</View>}
         </View>
@@ -915,6 +929,17 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderRightColor: '#1E293B',
   },
+  mapColumnWide: {
+    flex: 1,
+    flexDirection: 'column',
+  },
+  localTopWrap: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#060A13',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+  },
   mapPaneWide: {
     flex: 1,
     position: 'relative',
@@ -924,8 +949,8 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
   },
   mapPaneMobile: {
-    height: '38%',
-    minHeight: 220,
+    height: '34%',
+    minHeight: 205,
     position: 'relative',
     borderBottomWidth: 1,
     borderBottomColor: '#1E293B',
